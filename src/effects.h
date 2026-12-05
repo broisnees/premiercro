@@ -135,6 +135,13 @@ bool gradesColor(const QString &type);
 // The source-space effects that run as a stylize pass when masked (Sharpen,
 // Unsharp Mask, Mosaic, Noise, Vignette, Directional Blur, Mirror).
 bool masksAsStyle(const QString &type);
+// Several masks on one effect, as Premiere's Mask (1), (2)...: mask 1 keeps
+// the plain keys ("maskShape", "maskX", ...), mask k the keys with its
+// number ("mask2Shape", "mask2X", ...). `suffix` is the part after "mask".
+constexpr int kMaxMasks = 4;
+QString maskKey(int slot, QLatin1StringView suffix);
+// True when any of the effect's masks has a shape at `time`.
+bool hasMask(const Effect &effect, double time);
 // The colorMask effects that belong to the Color Mode Adjustment (colorMode)
 // at `index`: those after it, up to the next colorMode.
 QVector<int> adjustmentMasks(const QVector<Effect> &list, int index);

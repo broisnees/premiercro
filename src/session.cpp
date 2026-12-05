@@ -5,11 +5,18 @@
 #include "timeline.h"
 
 #include <QFileInfo>
+#include <QPointer>
 #include <QRegularExpression>
 
 Session::Session(MediaPool *pool, Timeline *timeline, Player *program, Player *source, QObject *parent)
     : QObject(parent), m_pool(pool), m_timeline(timeline), m_program(program), m_source(source)
 {
+    // A clip edited in takes its media's markers (TimelineState::place).
+    TimelineState::mediaMarkers = [guard = QPointer<MediaPool>(pool)](const QString &path) {
+        return guard ? guard->markers(path) : QVariantList();
+    };
+    connect(m_pool, &MediaPool::markersChanged, this, &Session::sourceMarkersChanged);
+    connect(this, &Session::sourceChanged, this, &Session::sourceMarkersChanged);
     connect(m_pool, &MediaPool::dataChanged, this, &Session::sourceMarksChanged);
     connect(m_pool, &MediaPool::modelReset, this, [this] {
         if (!m_pool->info(m_sourcePath))
@@ -135,6 +142,38 @@ void Session::sourceGrew(const QString &path, bool resume)
     m_source->seek(at);
     if (wasPlaying || (resume && atEnd))
         m_source->play();
+}
+
+bool Session::addSourceMarker()
+{
+    if (m_sourcePath.isEmpty() || m_sourcePath.startsWith("sequence://"))
+        return false;
+    return m_pool->addMarker(m_sourcePath, m_source->state().framesToUs(m_source->position()));
+}
+
+bool Session::removeSourceMarker(qint64 frame)
+{
+    for (const QVariant &v : m_pool->markers(m_sourcePath)) {
+        const qint64 us = v.toMap().value("us").toLongLong();
+        if (std::llround(m_source->state().usToFramesF(double(us))) == frame)
+            return m_pool->removeMarker(m_sourcePath, us);
+    }
+    return false;
+}
+
+QVariantList Session::sourceMarkers() const
+{
+    QVariantList list;
+    if (m_sourcePath.isEmpty() || m_sourcePath.startsWith("sequence://"))
+        return list;
+    for (const QVariant &v : m_pool->markers(m_sourcePath)) {
+        QVariantMap m = v.toMap();
+        m.insert("frame", std::llround(m_source->state().usToFramesF(m.value("us").toDouble())));
+        m.insert("id", m.value("us")); // the scrubber keys its flags on it
+        m.insert("duration", 0);
+        list.append(m);
+    }
+    return list;
 }
 
 void Session::markSourceIn()

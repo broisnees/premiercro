@@ -102,14 +102,11 @@ struct Layer {
     double maskOpacity = 1;               // how much of the masked area shows
     double maskRotation = 0;              // degrees, about the mask's center
     QVector<QPointF> maskPoints;          // polygon and path points, relative to the mask's box
-    // A Lumetri Color mask: the grade only inside it (same fields as above).
-    struct ColorMask {
-        int shape = 0;
-        QRectF rect;
-        double feather = 0, expansion = 0, opacity = 1, rotation = 0;
-        bool invert = false;
-        QVector<QPointF> points;
-    } colorMask;
+    // Opacity's other masks (Mask (2), (3)...), added to the one above.
+    std::vector<layerfx::Pass::Mask> maskMore;
+    // A Lumetri Color mask: the grade only inside it, with its other masks.
+    using ColorMask = layerfx::Pass::Mask;
+    ColorMask colorMask;
     // HSL Secondary's Refine: the secondary's key made a picture, denoised
     // and blurred, mixing the grade without the secondary (`without`) into
     // one with its correction everywhere (`inside`). `key` grades to the key

@@ -43,7 +43,7 @@ Timeline clips and bands
 - [x] A7 Band hover tooltip with the value
 - [ ] A8 Copy / paste band keyframes in the Timeline
 - [x] A9 Clip marker context menu
-- [ ] A10 Clip markers: double-click to edit, drag to move
+- [x] A10 Clip markers: double-click to edit, drag to move
 - [ ] A11 M with a clip selected adds a clip marker
 - [x] A12 Razor Alt-click cuts one side of a linked pair
 - [ ] A13 Speed-ramp keyframe halves
@@ -79,13 +79,13 @@ Program Monitor
 - [ ] A39 Transform effect box and anchor
 - [ ] A40 Motion path spatial Bezier handles
 Masks
-- [ ] A41 Several masks per effect (Mask (2), (3))
-- [ ] A42 Mask buttons add a mask instead of replacing
-- [ ] A43 Rename a mask
-- [ ] A44 Mask header menu (Rename, Duplicate, Delete, Copy, Paste)
-- [ ] A45 Delete key deletes the picked mask
-- [ ] A46 Copy / paste a mask
-- [ ] A47 Inverted toggle on the mask header
+- [x] A41 Several masks per effect (Mask (2), (3)); up to four, a still one's coverage cached (4.1 to 0.001 ms a frame)
+- [x] A42 Mask buttons add a mask instead of replacing
+- [x] A43 Rename a mask
+- [x] A44 Mask header menu (Rename, Duplicate, Delete, Copy, Paste)
+- [x] A45 Delete key deletes the picked mask
+- [x] A46 Copy / paste a mask
+- [x] A47 Inverted toggle on the mask header
 - [-] A48 (our three methods differ from Premiere's: renaming would misname them) Track Method names as Premiere (Position, Position & Rotation, ...)
 - [ ] A49 Track Method per mask
 - [x] A50 Rotate a mask in the monitor
@@ -114,8 +114,8 @@ Monitors
 - [x] A70 Wrench: Display Color Management
 - [x] A71 Safe Margins in the Source Monitor
 - [ ] A72 Source: Audio Waveform display mode
-- [ ] A73 Source mini-ruler shows clip markers
-- [ ] A74 M in the Source Monitor adds a clip marker
+- [x] A73 Source mini-ruler shows the media's markers (clips edited in take them)
+- [x] A74 M in the Source Monitor adds a clip marker
 - [x] A75 Drag In / Out marks on the mini-ruler
 - [x] A76 Mini-ruler markers clickable
 Trim Mode

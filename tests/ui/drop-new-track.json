@@ -19,7 +19,7 @@
  { "key": "Ctrl+Z" },
  { "wait": 200 },
  { "check": "Ui.transitionClipboard.videos() === Ui.transitionClipboard.v0", "note": "one undo takes back the new track with the clip" },
- { "eval": "timelinePanel.splitPos = -1; const t = Ui.transitionClipboard; t.a0 = t.audios(); const c = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && !o.isVideo && o.start === 0); t.id = c.clipId; const a = c.mapToItem(null, 60, c.height / 2); const y = Math.min(timelinePanel.lanesHeight + 12, t.lanes.height - 4); const b = t.lanes.mapToItem(null, timelinePanel.viewLeft + 60, y); t.drag = [Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y)]; JSON.stringify([t.drag, y, timelinePanel.newTrackZone(y)])" },
+ { "eval": "timelinePanel.splitPos = -1; const t = Ui.transitionClipboard; t.a0 = t.audios(); const c = t.find(o => o.clipId !== undefined && o.splitChannels !== undefined && !o.isVideo && o.start === 0); t.id = c.clipId; const a = c.mapToItem(null, 60, c.height - 5); const y = Math.min(timelinePanel.lanesHeight + 12, t.lanes.height - 4); const b = t.lanes.mapToItem(null, timelinePanel.viewLeft + 60, y); t.drag = [Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y)]; JSON.stringify([t.drag, y, timelinePanel.newTrackZone(y)])" },
  { "drag": "Ui.transitionClipboard.drag" },
  { "wait": 300 },
  { "check": "Ui.transitionClipboard.audios() === Ui.transitionClipboard.a0 + 1 && timeline.clip(Ui.transitionClipboard.id).track === timeline.tracks[timeline.tracks.length - 1].index", "note": "an audio clip dropped below the bottom audio track goes on a new one" },

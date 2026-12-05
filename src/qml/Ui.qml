@@ -141,6 +141,18 @@ QtObject {
     // in Effect Controls on that clip; otherwise the clip's Opacity.
     property int maskClip: 0
     property int maskEffect: -1
+    // Which of that effect's masks (Mask (1), (2)...), and its keys:
+    // mask 1 "maskX", mask 2 "mask2X" (effects::maskKey).
+    property int maskSlot: 1
+    function maskKey(slot, suffix) { return slot > 1 ? "mask" + slot + suffix : "mask" + suffix }
+    readonly property int maxMasks: 4 // effects::kMaxMasks
+    // The first mask number not in `used` (Timeline.masksOf), 0 when full.
+    function freeMaskSlot(used) {
+        for (let k = 1; k <= maxMasks; ++k)
+            if (used.indexOf(k) < 0)
+                return k
+        return 0
+    }
     // The Color panel (Main makes it), for the Program Monitor's mask tools.
     property var colorPanel: null
     // The templates a Browse list shows: by source (0 all, 1 built in, 2 my
@@ -151,7 +163,7 @@ QtObject {
                                && (q === "" || (t.name + " " + (t.description || "")).toLowerCase().indexOf(q) >= 0))
                   .sort((a, b) => a.name.localeCompare(b.name))
     }
-    function pickMask(clipId, effect) { maskClip = clipId; maskEffect = effect }
+    function pickMask(clipId, effect, slot) { maskClip = clipId; maskEffect = effect; maskSlot = slot || 1 }
     property int projectBin: 0 // the bin open in the Project panel; imports land there  // Project panel keys: media paths, sequence://id, bin:id
     property var dragMedia: null
     // The timeline is drawing the dragged media as a ghost clip, so the
@@ -910,6 +922,8 @@ QtObject {
     // Double-clicking a counting leader re-opens its setup (Main's New Item dialog).
     signal leaderEditRequested(int id)
     signal markerEditRequested(real frame)
+    // A clip marker's Marker dialog: the clip and the marker's source frame.
+    signal clipMarkerEditRequested(int clipId, real frame)
     signal newBinRequested()
     // Edit > Find (Ctrl+F) and Select Find Box (Shift+F): the Project
     // panel's search field takes the keyboard.

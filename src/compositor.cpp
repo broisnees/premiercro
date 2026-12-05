@@ -1737,7 +1737,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 context.background = m_options.backgroundJobs;
                 const int before = layer.fx.size();
                 layerfx::add(layer.fx, effect, context);
-                if (masked.param("maskShape", time) >= 1) {
+                if (effects::hasMask(masked, time)) {
                     layerfx::Pass::Mask mask;
                     layerfx::readMask(masked, time, layer.size, &mask);
                     for (int i = before; i < layer.fx.size(); ++i)
@@ -1803,7 +1803,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 } else if (effect.type == "gamma") {
                     c.active = true;
                     c.gamma *= effect.param("gamma", time) / 10;
-                } else if (effects::masksAsStyle(effect.type) && effect.param("maskShape", time) >= 1) {
+                } else if (effects::masksAsStyle(effect.type) && effects::hasMask(effect, time)) {
                     // A masked Sharpen, Unsharp Mask, Mosaic, Noise, Vignette,
                     // Directional Blur or Mirror runs as a pass of its own,
                     // so it changes the picture only inside its mask.
@@ -1903,7 +1903,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 } else if (effect.type == "crop") {
                     layer.crop = QMarginsF(effect.param("left", time) / 100, effect.param("top", time) / 100,
                                            effect.param("right", time) / 100, effect.param("bottom", time) / 100);
-                } else if ((effect.type == "blur" || effect.type == "fastBlur") && effect.param("maskShape", time) >= 1) {
+                } else if ((effect.type == "blur" || effect.type == "fastBlur") && effects::hasMask(effect, time)) {
                     // A masked blur runs as a lens-blur pass of its own, so it
                     // blurs only inside its mask: a disk as wide as the
                     // Gaussian's spread (sigma is a third of Blurriness).
@@ -1947,7 +1947,7 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                                 ops.clear();
                         }
                     }
-                    if (effect.param("maskShape", time) >= 1) {
+                    if (effects::hasMask(effect, time)) {
                         layerfx::Pass::Mask mask;
                         layerfx::readMask(effect, time, layer.size, &mask);
                         for (StyleOp &op : ops)
@@ -2085,37 +2085,26 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             // (the first one masked: the stack is graded as one). Adjustments
             // drawn as passes keep to their own masks.
             for (const Effect &effect : clip.effects)
-                if (effects::gradesColor(effect.type) && effect.enabled && effect.param("maskShape", time) >= 1
+                if (effects::gradesColor(effect.type) && effect.enabled && effects::hasMask(effect, time)
                     && !adjustPass.value(int(&effect - clip.effects.constData()))) {
-                    Layer::ColorMask &m = layer.colorMask;
-                    m.shape = int(effect.param("maskShape", time));
-                    const double w = effect.param("maskWidth", time) / 100, h = effect.param("maskHeight", time) / 100;
-                    m.rect = QRectF(effect.param("maskX", time) / 100 - w / 2, effect.param("maskY", time) / 100 - h / 2, w, h);
-                    m.feather = effect.param("maskFeather", time);
-                    m.expansion = effect.param("maskExpansion", time);
-                    m.opacity = std::clamp(effect.param("maskOpacity", time) / 100, 0.0, 1.0);
-                    m.rotation = effect.param("maskRotation", time);
-                    m.invert = effect.param("maskInvert", time) >= 0.5;
-                    if (m.shape >= maskshape::Polygon)
-                        m.points = maskshape::parsePoints(effect.strings.value("maskPoints").toString());
+                    layerfx::readMask(effect, time, layer.size, &layer.colorMask);
                     break;
                 }
             applyOpenFx(layer, clip, time, state->fps());
             if (layer.keyRefine.active)
                 refineKey(layer);
-            if (const Effect *op = clip.effect("opacity"); op && op->enabled) {
-                layer.maskShape = int(op->param("maskShape", time));
-                if (layer.maskShape > 0) {
-                    const double w = op->param("maskWidth", time) / 100, h = op->param("maskHeight", time) / 100;
-                    layer.maskRect = QRectF(op->param("maskX", time) / 100 - w / 2, op->param("maskY", time) / 100 - h / 2, w, h);
-                    layer.maskFeather = op->param("maskFeather", time);
-                    layer.maskExpansion = op->param("maskExpansion", time);
-                    layer.maskInvert = op->param("maskInvert", time) >= 0.5;
-                    layer.maskOpacity = std::clamp(op->param("maskOpacity", time) / 100, 0.0, 1.0);
-                    layer.maskRotation = op->param("maskRotation", time);
-                    if (layer.maskShape >= maskshape::Polygon)
-                        layer.maskPoints = maskshape::parsePoints(op->strings.value("maskPoints").toString());
-                }
+            if (const Effect *op = clip.effect("opacity"); op && op->enabled && effects::hasMask(*op, time)) {
+                layerfx::Pass::Mask mask;
+                layerfx::readMask(*op, time, layer.size, &mask);
+                layer.maskShape = mask.shape;
+                layer.maskRect = mask.rect;
+                layer.maskFeather = mask.feather;
+                layer.maskExpansion = mask.expansion;
+                layer.maskInvert = mask.invert;
+                layer.maskOpacity = std::clamp(mask.opacity, 0.0, 1.0);
+                layer.maskRotation = mask.rotation;
+                layer.maskPoints = mask.points;
+                layer.maskMore = std::move(mask.more);
             }
             layer.size *= edge.zoom;
             if (const int matteTrack = matteTrackOf(clip, time); matteTrack >= 0) {
@@ -3544,9 +3533,9 @@ static void refineKey(Layer &layer)
     QImage cover;
     const Layer::ColorMask &m = layer.colorMask;
     if (m.shape > 0) {
-        const QRectF box(m.rect.x() * layer.size.width(), m.rect.y() * layer.size.height(), m.rect.width() * layer.size.width(),
-                         m.rect.height() * layer.size.height());
-        cover = maskshape::coverage(m.shape, box, m.rotation, m.expansion, m.feather, m.points, layer.size, source.size());
+        Layer::ColorMask sized = m;
+        sized.layerSize = layer.size;
+        cover = layerfx::maskCoverage(sized, source.size()); // inverted and faded already
     }
     QImage out(source.size(), QImage::Format_RGBA8888_Premultiplied);
     parallelFor(h, qint64(w) * h, [&](int first, int last) {
@@ -3557,12 +3546,8 @@ static void refineKey(Layer &layer)
             for (int x = 0; x < w; ++x) {
                 const float k = matte[size_t(y) * w + x];
                 float t = 1;
-                if (c) {
+                if (c)
                     t = c[x] / 255.0f;
-                    if (m.invert)
-                        t = 1 - t;
-                    t *= float(m.opacity);
-                }
                 float graded[3];
                 for (int ch = 0; ch < 3; ++ch)
                     graded[ch] = a[x * 4 + ch] + (b[x * 4 + ch] - a[x * 4 + ch]) * k;
@@ -3673,10 +3658,9 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
                 const QImage before = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
                 grade(source, layer.color);
                 source = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-                const Layer::ColorMask &m = layer.colorMask;
-                const QRectF box(m.rect.x() * layer.size.width(), m.rect.y() * layer.size.height(), m.rect.width() * layer.size.width(),
-                                 m.rect.height() * layer.size.height());
-                const QImage cover = maskshape::coverage(m.shape, box, m.rotation, m.expansion, m.feather, m.points, layer.size, source.size());
+                Layer::ColorMask m = layer.colorMask;
+                m.layerSize = layer.size;
+                const QImage cover = layerfx::maskCoverage(m, source.size()); // inverted and faded already
                 uchar *bits = source.bits();
                 const qsizetype stride = source.bytesPerLine();
                 const int w = source.width();
@@ -3686,10 +3670,7 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
                     const QRgb *in = reinterpret_cast<const QRgb *>(before.constScanLine(y));
                     const uchar *c = cover.constScanLine(y);
                     for (int x = 0; x < w; ++x) {
-                        double t = c[x] / 255.0;
-                        if (m.invert)
-                            t = 1 - t;
-                        t *= m.opacity;
+                        const double t = c[x] / 255.0;
                         auto mix = [t](int a, int b) { return int(std::lround(a + (b - a) * t)); };
                         out[x] = qRgba(mix(qRed(in[x]), qRed(out[x])), mix(qGreen(in[x]), qGreen(out[x])), mix(qBlue(in[x]), qBlue(out[x])),
                                        qAlpha(in[x]));
@@ -3711,10 +3692,16 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
             const QRectF box(rect.x() + layer.maskRect.x() * rect.width(), rect.y() + layer.maskRect.y() * rect.height(),
                              layer.maskRect.width() * rect.width(), layer.maskRect.height() * rect.height());
             maskShape = maskshape::path(layer.maskShape, box, layer.maskRotation, layer.maskExpansion, layer.maskPoints);
-            if (layer.maskInvert) {
-                QPainterPath all;
-                all.addRect(rect.adjusted(-1, -1, 1, 1));
+            QPainterPath all;
+            all.addRect(rect.adjusted(-1, -1, 1, 1));
+            if (layer.maskInvert)
                 maskShape = all.subtracted(maskShape);
+            // The other masks add their areas.
+            for (const layerfx::Pass::Mask &other : layer.maskMore) {
+                const QRectF otherBox(rect.x() + other.rect.x() * rect.width(), rect.y() + other.rect.y() * rect.height(),
+                                      other.rect.width() * rect.width(), other.rect.height() * rect.height());
+                const QPainterPath shape = maskshape::path(other.shape, otherBox, other.rotation, other.expansion, other.points);
+                maskShape = maskShape.united(other.invert ? all.subtracted(shape) : shape);
             }
         }
         QRectF drawRect = rect;

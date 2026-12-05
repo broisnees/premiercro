@@ -526,6 +526,14 @@ public:
     // Clip markers, kept on the clip in source frames; `frame` is a sequence frame.
     Q_INVOKABLE bool addClipMarker(int id, qint64 frame);
     Q_INVOKABLE bool removeClipMarker(int id, qint64 sourceFrame);
+    // Drags clip `id`'s marker at `sourceFrame` to sequence frame `to`
+    // (kept inside the clip); repeated calls in one drag merge into one undo
+    // step. Returns the marker's new source frame, or -1.
+    Q_INVOKABLE qint64 moveClipMarker(int id, qint64 sourceFrame, qint64 to);
+    // The Marker dialog on a clip marker: name, comment and color.
+    Q_INVOKABLE bool editClipMarker(int id, qint64 sourceFrame, const QString &name, const QString &comment, int color);
+    // The clip's markers: {frame (source), at (sequence frame), name, comment, color}.
+    Q_INVOKABLE QVariantList clipMarkerList(int id) const;
     // Track keyframes in the timeline: the volume ("volume") or pan ("pan")
     // automation points of a track, [{frame, value}], and taking one away.
     Q_INVOKABLE QVariantList trackAutomationKeys(int track, const QString &key) const;
@@ -642,22 +650,40 @@ public:
     // The Opacity mask's outline and handles in the layer's fractions:
     // {shape, outline: [{x, y}], points: [{x, y}], center: {x, y}}.
     // `w` and `h` are the layer's size (layerGeometry), so turns keep shape.
-    Q_INVOKABLE QVariantMap maskOutline(int id, qint64 frame, double w = 1000, double h = 1000, int effect = -1) const;
+    Q_INVOKABLE QVariantMap maskOutline(int id, qint64 frame, double w = 1000, double h = 1000, int effect = -1, int mask = 1) const;
     // Picks a mask shape (1 ellipse, 2 rectangle, 3 polygon, 4 path, 0
     // none), polygons and paths starting from the box's corners.
-    Q_INVOKABLE bool setMaskShape(int id, qint64 frame, int shape, int effect = -1);
+    Q_INVOKABLE bool setMaskShape(int id, qint64 frame, int shape, int effect = -1, int mask = 1);
     // A drawn path: `points` in the layer's fractions; the mask's box is
     // fitted around them. One undo step.
-    Q_INVOKABLE bool setMaskPoints(int id, qint64 frame, const QVariantList &points, int shape, int effect = -1);
+    Q_INVOKABLE bool setMaskPoints(int id, qint64 frame, const QVariantList &points, int shape, int effect = -1, int mask = 1);
     // Moves one polygon or path point to (u, v), layer fractions.
-    Q_INVOKABLE bool moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w = 1000, double h = 1000, int effect = -1);
+    Q_INVOKABLE bool moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w = 1000, double h = 1000, int effect = -1, int mask = 1);
     // A vertex added on the mask's path where it's nearest (u, v), layer
     // fractions; an ellipse or rectangle becomes a path of points first, as
     // in Premiere. Removing one keeps at least three.
-    Q_INVOKABLE bool insertMaskPoint(int id, qint64 frame, double u, double v, double w = 1000, double h = 1000, int effect = -1);
-    Q_INVOKABLE bool removeMaskPoint(int id, qint64 frame, int point, int effect = -1);
+    Q_INVOKABLE bool insertMaskPoint(int id, qint64 frame, double u, double v, double w = 1000, double h = 1000, int effect = -1, int mask = 1);
+    Q_INVOKABLE bool removeMaskPoint(int id, qint64 frame, int point, int effect = -1, int mask = 1);
     // `effect` in the mask calls: the effect whose mask (an index; -1 for
-    // Opacity's). Lumetri Color has one too.
+    // Opacity's). Lumetri Color has one too. `mask`: which of its masks,
+    // 1 to effects::kMaxMasks (Mask (1), (2)...).
+    // A new mask of `shape` in the effect's first free mask (Premiere's mask
+    // buttons add one); returns its number, or 0 when all are taken.
+    Q_INVOKABLE int addMask(int id, qint64 frame, int shape, int effect = -1);
+    // The masks with a shape, by number ([1, 3] when (2) was deleted).
+    Q_INVOKABLE QVariantList masksOf(int id, int effect = -1) const;
+    // The mask's name: its own, or "Mask (n)".
+    Q_INVOKABLE QString maskName(int id, int effect, int mask) const;
+    Q_INVOKABLE bool renameMask(int id, int effect, int mask, const QString &name);
+    // Deletes the mask: every value and key of it. One undo step.
+    Q_INVOKABLE bool deleteMask(int id, int effect, int mask);
+    // A copy in the next free mask; returns its number.
+    Q_INVOKABLE int duplicateMask(int id, int effect, int mask);
+    // Copy / Paste on the mask's heading: the mask's values and keys, pasted
+    // as a new mask on any masked effect.
+    Q_INVOKABLE bool copyMask(int id, int effect, int mask);
+    Q_INVOKABLE int pasteMask(int id, int effect);
+    Q_INVOKABLE bool hasCopiedMask() const { return !m_maskClipParams.isEmpty(); }
     // The clip the tool works on at `frame`: a selected video clip there,
     // else the topmost one. 0 if none.
     Q_INVOKABLE int objectMaskTarget(qint64 frame) const;
@@ -695,7 +721,7 @@ public:
     // (-1), by method 0 Location, 1 Location and Scale, 2 Location, Scale
     // and Rotation. Runs in the background and keys the mask's center (and
     // size and rotation) on every frame in one undo step.
-    Q_INVOKABLE bool trackMask(int id, qint64 frame, int direction, bool all, int method, int effect = -1);
+    Q_INVOKABLE bool trackMask(int id, qint64 frame, int direction, bool all, int method, int effect = -1, int mask = 1);
     Q_INVOKABLE void cancelMaskTracking() { *m_maskCancel = true; }
     bool maskTracking() const { return m_maskTracking; }
     double maskTrackProgress() const { return m_maskProgress; }
@@ -1077,4 +1103,7 @@ private:
     qint64 m_maskFrame = -1;
     double m_maskProgress = 0;
     std::shared_ptr<std::atomic<bool>> m_maskCancel = std::make_shared<std::atomic<bool>>(false);
+    // Copy on a mask's heading: its values and strings by suffix ("Shape", "X"...).
+    QMap<QString, Param> m_maskClipParams;
+    QVariantMap m_maskClipStrings;
 };

@@ -89,6 +89,16 @@ public:
     // Everything a probe of the file says, imported or not (Properties).
     Q_INVOKABLE static QVariantMap probe(const QString &path);
     Q_INVOKABLE void setMarks(const QString &path, qint64 inUs, qint64 outUs);
+    // Markers on the media itself: the Source Monitor's, as Premiere's
+    // master clip markers. Each {us, name, comment, color}, in time order.
+    // A clip edited in from the media takes them as its clip markers.
+    Q_INVOKABLE QVariantList markers(const QString &path) const { return m_markers.value(path); }
+    Q_INVOKABLE bool addMarker(const QString &path, qint64 us);
+    Q_INVOKABLE bool removeMarker(const QString &path, qint64 us);
+    Q_INVOKABLE bool clearMarkers(const QString &path);
+    // Bumped on any marker change, for bindings.
+    Q_PROPERTY(int markersRevision READ markersRevision NOTIFY markersChanged)
+    int markersRevision() const { return m_markersRevision; }
     Q_INVOKABLE QStringList offlinePaths() const;
     Q_INVOKABLE bool isOffline(const QString &path) const { return m_offlineSet.contains(path); }
     int offlineRevision() const { return m_offlineRevision; }
@@ -216,6 +226,7 @@ signals:
     void offlineChanged();
     void grown(const QString &path, qint64 durationUs);
     void sourceSettingsChanged(); // pictures need decoding again
+    void markersChanged();
     void findFacesProgress();
     void facesFound(const QStringList &paths, int searched);
     // A PSD with layers was imported: the Import Layered File dialog asks
@@ -250,6 +261,8 @@ private:
     QSet<QString> m_hidden;
     QHash<QString, int> m_colorOverrides;
     QHash<QString, QString> m_inputLuts;
+    QHash<QString, QVariantList> m_markers;
+    int m_markersRevision = 0;
     QHash<QString, int> m_audioFormats;
     QHash<QString, QPair<double, bool>> m_masterSpeeds;
     QHash<QString, QPair<int, int>> m_interpreted;

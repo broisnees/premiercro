@@ -435,7 +435,9 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
                            : layer.kind == Layer::Image ? layer.image.size() : size;
     // w: a Lumetri mask's opacity (negative inverted), 0 for none.
     const Layer::ColorMask &colorMask = layer.colorMask;
-    const float colorMasked = colorMask.shape > 0 && c.active ? float(std::max(colorMask.opacity, 0.0001)) * (colorMask.invert ? -1 : 1) : 0;
+    // The coverage is drawn inverted and faded (layerfx::maskCoverage), so
+    // the shader takes it as it is.
+    const float colorMasked = colorMask.shape > 0 && c.active ? 1.0f : 0.0f;
     put(u.fx4, c.vignetteFeather, 1.0f / qMax(1, sourceSize.width()), 1.0f / qMax(1, sourceSize.height()), colorMasked);
     put(u.fx5, sp.mirror ? 1 : 0, sp.mirrorX, sp.mirrorY, sp.mirrorAngle);
     put(u.fx6, sp.noise, sp.noiseColor ? 1 : 0, sp.noiseSeed, sp.lens);
@@ -447,19 +449,25 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
     put(u.fx11, layer.silhouetteColor.redF(), layer.silhouetteColor.greenF(), layer.silhouetteColor.blueF(), sp.fields);
     put(u.fx12, layer.toneMap.method, layer.toneMap.gain, layer.toneMap.contrast, layer.toneMap.knee);
     put(u.fx13, layer.toneMap.highlightSat, layer.toneMap.gamutCompress ? 1 : 0, c.vignetteRound, 0);
+    // Several masks, like a polygon or path, are drawn on the CPU (red) and
+    // sampled; inverted and faded already, so the shader takes them as is.
+    const bool severalMasks = layer.maskShape > 0 && !layer.maskMore.empty();
     if (layer.maskShape > 0) {
         // Feather and expansion are in layer pixels; the shader works in uv.
         const double w = qMax(1.0, layer.size.width()), h = qMax(1.0, layer.size.height());
         // y: Mask Opacity, negative when inverted.
         const float opacity = float(std::max(layer.maskOpacity, 0.0001));
-        put(u.mask1, layer.maskShape, layer.maskInvert ? -opacity : opacity, float(layer.maskFeather / qMin(w, h)), float(layer.maskExpansion / qMin(w, h)));
+        if (severalMasks)
+            put(u.mask1, maskshape::Polygon, 1, 0, 0);
+        else
+            put(u.mask1, layer.maskShape, layer.maskInvert ? -opacity : opacity, float(layer.maskFeather / qMin(w, h)), float(layer.maskExpansion / qMin(w, h)));
         put(u.mask2, layer.maskRect.x(), layer.maskRect.y(), layer.maskRect.width(), layer.maskRect.height());
     }
     // Polygon and path masks: drawn on the CPU, feather included, and
     // sampled across the layer.
     // Red: Opacity's polygon or path; green: a Lumetri mask of any shape.
     QRhiTexture *maskTexture = nullptr;
-    const bool opacityDrawn = layer.maskShape >= maskshape::Polygon;
+    const bool opacityDrawn = layer.maskShape >= maskshape::Polygon || severalMasks;
     if ((opacityDrawn || colorMasked != 0) && !layer.size.isEmpty()) {
         const QSize maskSize = layer.size.toSize().scaled(1024, 1024, Qt::KeepAspectRatio).boundedTo(layer.size.toSize()).expandedTo(QSize(8, 8));
         auto boxOf = [&](const QRectF &r) {
@@ -467,12 +475,30 @@ GpuRenderer::Texture *GpuRenderer::prepare(QRhiCommandBuffer *cb, const Layer &l
         };
         QImage mask(maskSize, QImage::Format_RGBA8888);
         mask.fill(Qt::black);
-        const QImage red = opacityDrawn ? maskshape::coverage(layer.maskShape, boxOf(layer.maskRect), layer.maskRotation, layer.maskExpansion,
-                                                              layer.maskFeather, layer.maskPoints, layer.size, maskSize)
-                                        : QImage();
-        const QImage green = colorMasked != 0 ? maskshape::coverage(colorMask.shape, boxOf(colorMask.rect), colorMask.rotation, colorMask.expansion,
-                                                                    colorMask.feather, colorMask.points, layer.size, maskSize)
-                                              : QImage();
+        QImage red;
+        if (severalMasks) {
+            layerfx::Pass::Mask all;
+            all.shape = layer.maskShape;
+            all.rect = layer.maskRect;
+            all.rotation = layer.maskRotation;
+            all.expansion = layer.maskExpansion;
+            all.feather = layer.maskFeather;
+            all.opacity = layer.maskOpacity;
+            all.invert = layer.maskInvert;
+            all.points = layer.maskPoints;
+            all.layerSize = layer.size;
+            all.more = layer.maskMore;
+            red = layerfx::maskCoverage(all, maskSize);
+        } else if (opacityDrawn) {
+            red = maskshape::coverage(layer.maskShape, boxOf(layer.maskRect), layer.maskRotation, layer.maskExpansion, layer.maskFeather,
+                                      layer.maskPoints, layer.size, maskSize);
+        }
+        QImage green;
+        if (colorMasked != 0) {
+            Layer::ColorMask sized = colorMask;
+            sized.layerSize = layer.size;
+            green = layerfx::maskCoverage(sized, maskSize);
+        }
         for (int y = 0; y < maskSize.height(); ++y) {
             uchar *line = mask.scanLine(y);
             for (int x = 0; x < maskSize.width(); ++x) {

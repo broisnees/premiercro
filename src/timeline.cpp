@@ -443,7 +443,7 @@ QVariant Timeline::data(const QModelIndex &index, int role) const
             if (at < clip.start - 0.5 || at > clip.end() + 0.5)
                 continue;
             list.append(QVariantMap{{"x", (at - clip.start) / qMax<qint64>(1, clip.duration)}, {"frame", marker.frame},
-                                    {"name", marker.name}, {"color", marker.color}});
+                                    {"name", marker.name}, {"comment", marker.comment}, {"color", marker.color}});
         }
         return list;
     }
@@ -4809,6 +4809,54 @@ bool Timeline::removeClipMarker(int id, qint64 sourceFrame)
     });
 }
 
+qint64 Timeline::moveClipMarker(int id, qint64 sourceFrame, qint64 to)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || std::none_of(clip->markers.begin(), clip->markers.end(), [&](const Marker &m) { return m.frame == sourceFrame; }))
+        return -1;
+    const qint64 at = std::llround(clip->sourceAt(double(std::clamp(to, clip->start, clip->end() - 1))));
+    if (at == sourceFrame)
+        return at;
+    // Another marker already there: stay put.
+    if (std::any_of(clip->markers.begin(), clip->markers.end(), [&](const Marker &m) { return m.frame == at; }))
+        return sourceFrame;
+    const bool done = edit(tr("Move Clip Marker"), [&](TimelineState &state) {
+        Clip *c = state.find(id);
+        for (Marker &m : c->markers)
+            if (m.frame == sourceFrame)
+                m.frame = at;
+        std::sort(c->markers.begin(), c->markers.end(), [](const Marker &a, const Marker &b) { return a.frame < b.frame; });
+    }, QStringLiteral("clipMarker:%1").arg(id));
+    return done ? at : -1;
+}
+
+bool Timeline::editClipMarker(int id, qint64 sourceFrame, const QString &name, const QString &comment, int color)
+{
+    const Clip *clip = m_state.find(id);
+    if (!clip || std::none_of(clip->markers.begin(), clip->markers.end(), [&](const Marker &m) { return m.frame == sourceFrame; }))
+        return false;
+    return edit(tr("Edit Clip Marker"), [&](TimelineState &state) {
+        for (Marker &m : state.find(id)->markers)
+            if (m.frame == sourceFrame) {
+                m.name = name;
+                m.comment = comment;
+                m.color = std::clamp(color, 0, 7);
+            }
+    });
+}
+
+QVariantList Timeline::clipMarkerList(int id) const
+{
+    QVariantList list;
+    const Clip *clip = m_state.find(id);
+    if (!clip)
+        return list;
+    for (const Marker &m : clip->markers)
+        list.append(QVariantMap{{"frame", m.frame}, {"at", qint64(std::llround(clip->frameAt(double(m.frame))))}, {"name", m.name},
+                                {"comment", m.comment}, {"color", m.color}});
+    return list;
+}
+
 // A bus's volume or pan automation; the Mix track (kMasterBus) has volume only.
 static Param *automationParam(TimelineState &state, int track, const QString &key)
 {
@@ -5752,14 +5800,15 @@ struct MaskFrame {
     int shape = 0;
     QVector<QPointF> points;
 };
-MaskFrame maskFrameOf(const Effect &op, double time, QSizeF layer)
+MaskFrame maskFrameOf(const Effect &op, double time, QSizeF layer, int slot = 1)
 {
+    const auto K = [slot](const char *suffix) { return effects::maskKey(slot, QLatin1StringView(suffix)); };
     MaskFrame m;
-    m.shape = int(op.param("maskShape", time));
-    const double w = op.param("maskWidth", time) / 100 * layer.width(), h = op.param("maskHeight", time) / 100 * layer.height();
-    m.box = QRectF(op.param("maskX", time) / 100 * layer.width() - w / 2, op.param("maskY", time) / 100 * layer.height() - h / 2, w, h);
-    m.rotation = op.param("maskRotation", time);
-    m.points = maskshape::parsePoints(op.strings.value("maskPoints").toString());
+    m.shape = int(op.param(K("Shape"), time));
+    const double w = op.param(K("Width"), time) / 100 * layer.width(), h = op.param(K("Height"), time) / 100 * layer.height();
+    m.box = QRectF(op.param(K("X"), time) / 100 * layer.width() - w / 2, op.param(K("Y"), time) / 100 * layer.height() - h / 2, w, h);
+    m.rotation = op.param(K("Rotation"), time);
+    m.points = maskshape::parsePoints(op.strings.value(K("Points")).toString());
     if (m.points.size() < 3)
         m.points = maskshape::defaultPoints();
     return m;
@@ -5782,7 +5831,8 @@ QVariantMap Timeline::layerGeometry(int id, qint64 frame) const
     state.style.effects.clear();
     if (Clip *copy = state.find(id))
         if (Effect *op = copy->effect("opacity"))
-            op->params["maskShape"] = Param{0, {}};
+            for (int slot = 1; slot <= effects::kMaxMasks; ++slot)
+                op->params[effects::maskKey(slot, QLatin1String("Shape"))] = Param{0, {}};
     RenderOptions options{false};
     Compositor compositor(options);
     const FrameLayers layers = compositor.layers(set, frame, 1.0);
@@ -5829,15 +5879,17 @@ QVector<QPointF> editablePoints(const MaskFrame &m, int *shape, QVector<int> *sh
 }
 }
 
-QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h, int effect) const
+QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h, int effect, int mask) const
 {
+    mask = std::clamp(mask, 1, effects::kMaxMasks);
+    const auto K = [mask](const char *suffix) { return effects::maskKey(mask, QLatin1StringView(suffix)); };
     const Clip *clip = m_state.find(id);
     const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0)
         return {};
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
     const QSizeF layer(std::max(1.0, w), std::max(1.0, h));
-    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer, mask);
     if (m.shape <= 0)
         return QVariantMap{{"shape", 0}};
     QVariantList outline, points;
@@ -5860,23 +5912,27 @@ QVariantMap Timeline::maskOutline(int id, qint64 frame, double w, double h, int 
                        {"center", QVariantMap{{"x", m.box.center().x() / layer.width()}, {"y", m.box.center().y() / layer.height()}}}};
 }
 
-bool Timeline::setMaskShape(int id, qint64 frame, int shape, int effect)
+bool Timeline::setMaskShape(int id, qint64 frame, int shape, int effect, int mask)
 {
+    mask = std::clamp(mask, 1, effects::kMaxMasks);
+    const auto K = [mask](const char *suffix) { return effects::maskKey(mask, QLatin1StringView(suffix)); };
     const Clip *clip = m_state.find(id);
     const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0 || shape < 0 || shape > maskshape::Bezier)
         return false;
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
-    const bool needsPoints = shape >= maskshape::Polygon && maskshape::parsePoints(clip->effects[index].strings.value("maskPoints").toString()).size() < 3;
+    const bool needsPoints = shape >= maskshape::Polygon && maskshape::parsePoints(clip->effects[index].strings.value(K("Points")).toString()).size() < 3;
     return edit(shape == 0 ? tr("Remove Mask") : tr("Create Mask"), [&](TimelineState &state) {
-        state.setParam(id, index, "maskShape", shape, time);
+        state.setParam(id, index, K("Shape"), shape, time);
         if (needsPoints)
-            state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(maskshape::defaultPoints());
+            state.find(id)->effects[index].strings[K("Points")] = maskshape::formatPoints(maskshape::defaultPoints());
     });
 }
 
-bool Timeline::setMaskPoints(int id, qint64 frame, const QVariantList &list, int shape, int effect)
+bool Timeline::setMaskPoints(int id, qint64 frame, const QVariantList &list, int shape, int effect, int mask)
 {
+    mask = std::clamp(mask, 1, effects::kMaxMasks);
+    const auto K = [mask](const char *suffix) { return effects::maskKey(mask, QLatin1StringView(suffix)); };
     const Clip *clip = m_state.find(id);
     const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0 || list.size() < 3)
@@ -5893,25 +5949,27 @@ bool Timeline::setMaskPoints(int id, qint64 frame, const QVariantList &list, int
         rel.append(QPointF((p.x() - bounds.center().x()) / bounds.width(), (p.y() - bounds.center().y()) / bounds.height()));
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
     return edit(tr("Mask Path"), [&](TimelineState &state) {
-        state.setParam(id, index, "maskShape", shape >= maskshape::Polygon ? shape : maskshape::Bezier, time);
-        state.setParam(id, index, "maskX", bounds.center().x() * 100, time);
-        state.setParam(id, index, "maskY", bounds.center().y() * 100, time);
-        state.setParam(id, index, "maskWidth", bounds.width() * 100, time);
-        state.setParam(id, index, "maskHeight", bounds.height() * 100, time);
-        state.setParam(id, index, "maskRotation", 0, time);
-        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(rel);
+        state.setParam(id, index, K("Shape"), shape >= maskshape::Polygon ? shape : maskshape::Bezier, time);
+        state.setParam(id, index, K("X"), bounds.center().x() * 100, time);
+        state.setParam(id, index, K("Y"), bounds.center().y() * 100, time);
+        state.setParam(id, index, K("Width"), bounds.width() * 100, time);
+        state.setParam(id, index, K("Height"), bounds.height() * 100, time);
+        state.setParam(id, index, K("Rotation"), 0, time);
+        state.find(id)->effects[index].strings[K("Points")] = maskshape::formatPoints(rel);
     });
 }
 
-bool Timeline::moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w, double h, int effect)
+bool Timeline::moveMaskPoint(int id, qint64 frame, int point, double u, double v, double w, double h, int effect, int mask)
 {
+    mask = std::clamp(mask, 1, effects::kMaxMasks);
+    const auto K = [mask](const char *suffix) { return effects::maskKey(mask, QLatin1StringView(suffix)); };
     const Clip *clip = m_state.find(id);
     const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0)
         return false;
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
     const QSizeF layer(std::max(1.0, w), std::max(1.0, h));
-    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer, mask);
     if (m.shape <= 0 || m.box.width() <= 0 || m.box.height() <= 0)
         return false;
     int kind = 0;
@@ -5924,20 +5982,22 @@ bool Timeline::moveMaskPoint(int id, qint64 frame, int point, double u, double v
     pts[shown[point]] = QPointF(at.x() / m.box.width(), at.y() / m.box.height());
     return edit(tr("Mask Path"), [&](TimelineState &state) {
         if (kind != m.shape)
-            state.setParam(id, index, "maskShape", kind, time);
-        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(pts);
-    }, QStringLiteral("maskPoint:%1:%2").arg(id).arg(index));
+            state.setParam(id, index, K("Shape"), kind, time);
+        state.find(id)->effects[index].strings[K("Points")] = maskshape::formatPoints(pts);
+    }, QStringLiteral("maskPoint:%1:%2:%3").arg(id).arg(index).arg(mask));
 }
 
-bool Timeline::insertMaskPoint(int id, qint64 frame, double u, double v, double w, double h, int effect)
+bool Timeline::insertMaskPoint(int id, qint64 frame, double u, double v, double w, double h, int effect, int mask)
 {
+    mask = std::clamp(mask, 1, effects::kMaxMasks);
+    const auto K = [mask](const char *suffix) { return effects::maskKey(mask, QLatin1StringView(suffix)); };
     const Clip *clip = m_state.find(id);
     const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0)
         return false;
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
     const QSizeF layer(std::max(1.0, w), std::max(1.0, h));
-    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer);
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, layer, mask);
     if (m.shape <= 0 || m.box.width() <= 0 || m.box.height() <= 0)
         return false;
     int kind = 0;
@@ -5964,19 +6024,21 @@ bool Timeline::insertMaskPoint(int id, qint64 frame, double u, double v, double 
     pts.insert(best + 1, rel);
     return edit(tr("Add Mask Vertex"), [&](TimelineState &state) {
         if (kind != m.shape)
-            state.setParam(id, index, "maskShape", kind, time);
-        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(pts);
+            state.setParam(id, index, K("Shape"), kind, time);
+        state.find(id)->effects[index].strings[K("Points")] = maskshape::formatPoints(pts);
     });
 }
 
-bool Timeline::removeMaskPoint(int id, qint64 frame, int point, int effect)
+bool Timeline::removeMaskPoint(int id, qint64 frame, int point, int effect, int mask)
 {
+    mask = std::clamp(mask, 1, effects::kMaxMasks);
+    const auto K = [mask](const char *suffix) { return effects::maskKey(mask, QLatin1StringView(suffix)); };
     const Clip *clip = m_state.find(id);
     const int index = clip ? maskEffect(*clip, effect) : -1;
     if (index < 0)
         return false;
     const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
-    const MaskFrame m = maskFrameOf(clip->effects[index], time, QSizeF(1000, 1000));
+    const MaskFrame m = maskFrameOf(clip->effects[index], time, QSizeF(1000, 1000), mask);
     if (m.shape <= 0)
         return false;
     int kind = 0;
@@ -5987,9 +6049,166 @@ bool Timeline::removeMaskPoint(int id, qint64 frame, int point, int effect)
     pts.removeAt(shown[point]);
     return edit(tr("Delete Mask Vertex"), [&](TimelineState &state) {
         if (kind != m.shape)
-            state.setParam(id, index, "maskShape", kind, time);
-        state.find(id)->effects[index].strings["maskPoints"] = maskshape::formatPoints(pts);
+            state.setParam(id, index, K("Shape"), kind, time);
+        state.find(id)->effects[index].strings[K("Points")] = maskshape::formatPoints(pts);
     });
+}
+
+namespace {
+// A mask's keys, without "mask" and its number.
+const QStringList &maskSuffixes()
+{
+    static const QStringList list{"Shape", "X", "Y", "Width", "Height", "Rotation", "Feather", "Opacity", "Expansion", "Invert"};
+    return list;
+}
+bool maskUsed(const Effect &effect, int slot)
+{
+    return effect.param(effects::maskKey(slot, QLatin1String("Shape")), 0) >= 1;
+}
+int freeMask(const Effect &effect)
+{
+    for (int slot = 1; slot <= effects::kMaxMasks; ++slot)
+        if (!maskUsed(effect, slot))
+            return slot;
+    return 0;
+}
+// Clears mask `slot` of `effect`: its values and keys go back to the defaults.
+void clearMask(Effect &effect, int slot)
+{
+    for (const QString &suffix : maskSuffixes())
+        effect.params.remove(effects::maskKey(slot, QLatin1StringView(suffix.toLatin1())));
+    if (slot == 1)
+        effect.params["maskShape"] = Param{0, {}};
+    effect.strings.remove(effects::maskKey(slot, QLatin1String("Points")));
+    effect.strings.remove(effects::maskKey(slot, QLatin1String("Name")));
+}
+}
+
+int Timeline::addMask(int id, qint64 frame, int shape, int effect)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0 || shape < 1 || shape > maskshape::Bezier)
+        return 0;
+    const int slot = freeMask(clip->effects[index]);
+    if (slot == 0) {
+        emit message(tr("This effect has %1 masks already.").arg(effects::kMaxMasks));
+        return 0;
+    }
+    const double time = keyTime(*clip, qBound(clip->start, frame, clip->end() - 1));
+    const bool done = edit(tr("Create Mask"), [&](TimelineState &state) {
+        Effect &fx = state.find(id)->effects[index];
+        clearMask(fx, slot);
+        state.setParam(id, index, effects::maskKey(slot, QLatin1String("Shape")), shape, time);
+        if (shape >= maskshape::Polygon)
+            state.find(id)->effects[index].strings[effects::maskKey(slot, QLatin1String("Points"))] =
+                maskshape::formatPoints(maskshape::defaultPoints());
+    });
+    return done ? slot : 0;
+}
+
+QVariantList Timeline::masksOf(int id, int effect) const
+{
+    QVariantList list;
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0)
+        return list;
+    for (int slot = 1; slot <= effects::kMaxMasks; ++slot)
+        if (maskUsed(clip->effects[index], slot))
+            list.append(slot);
+    return list;
+}
+
+QString Timeline::maskName(int id, int effect, int mask) const
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    const QString own = index < 0 ? QString() : clip->effects[index].strings.value(effects::maskKey(mask, QLatin1String("Name"))).toString();
+    return own.isEmpty() ? tr("Mask (%1)").arg(mask) : own;
+}
+
+bool Timeline::renameMask(int id, int effect, int mask, const QString &name)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0 || mask < 1 || mask > effects::kMaxMasks)
+        return false;
+    const QString trimmed = name.trimmed();
+    return edit(tr("Rename Mask"), [&](TimelineState &state) {
+        QVariantMap &strings = state.find(id)->effects[index].strings;
+        if (trimmed.isEmpty() || trimmed == tr("Mask (%1)").arg(mask))
+            strings.remove(effects::maskKey(mask, QLatin1String("Name")));
+        else
+            strings[effects::maskKey(mask, QLatin1String("Name"))] = trimmed;
+    });
+}
+
+bool Timeline::deleteMask(int id, int effect, int mask)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0 || mask < 1 || mask > effects::kMaxMasks || !maskUsed(clip->effects[index], mask))
+        return false;
+    return edit(tr("Delete Mask"), [&](TimelineState &state) { clearMask(state.find(id)->effects[index], mask); });
+}
+
+bool Timeline::copyMask(int id, int effect, int mask)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0 || mask < 1 || mask > effects::kMaxMasks || !maskUsed(clip->effects[index], mask))
+        return false;
+    const Effect &fx = clip->effects[index];
+    m_maskClipParams.clear();
+    m_maskClipStrings.clear();
+    for (const QString &suffix : maskSuffixes()) {
+        const QString key = effects::maskKey(mask, QLatin1StringView(suffix.toLatin1()));
+        m_maskClipParams[suffix] = fx.params.contains(key) ? fx.params.value(key) : Param{fx.param(key, 0), {}};
+    }
+    for (const char *suffix : {"Points", "Name"})
+        if (const QString key = effects::maskKey(mask, QLatin1StringView(suffix)); fx.strings.contains(key))
+            m_maskClipStrings[suffix] = fx.strings.value(key);
+    return true;
+}
+
+int Timeline::pasteMask(int id, int effect)
+{
+    const Clip *clip = m_state.find(id);
+    const int index = clip ? maskEffect(*clip, effect) : -1;
+    if (index < 0 || m_maskClipParams.isEmpty())
+        return 0;
+    const int slot = freeMask(clip->effects[index]);
+    if (slot == 0) {
+        emit message(tr("This effect has %1 masks already.").arg(effects::kMaxMasks));
+        return 0;
+    }
+    const auto params = m_maskClipParams;
+    const auto strings = m_maskClipStrings;
+    const bool done = edit(tr("Paste Mask"), [&](TimelineState &state) {
+        Effect &fx = state.find(id)->effects[index];
+        clearMask(fx, slot);
+        for (auto it = params.begin(); it != params.end(); ++it)
+            fx.params[effects::maskKey(slot, QLatin1StringView(it.key().toLatin1()))] = it.value();
+        for (auto it = strings.begin(); it != strings.end(); ++it)
+            fx.strings[effects::maskKey(slot, QLatin1StringView(it.key().toLatin1()))] = it.value();
+    });
+    return done ? slot : 0;
+}
+
+int Timeline::duplicateMask(int id, int effect, int mask)
+{
+    // Through the mask clipboard, leaving what was copied there as it was.
+    const auto params = m_maskClipParams;
+    const auto strings = m_maskClipStrings;
+    int slot = 0;
+    if (copyMask(id, effect, mask)) {
+        m_maskClipStrings.remove("Name");
+        slot = pasteMask(id, effect);
+    }
+    m_maskClipParams = params;
+    m_maskClipStrings = strings;
+    return slot;
 }
 
 int Timeline::objectMaskTarget(qint64 frame) const
@@ -6272,23 +6491,25 @@ QVariantMap Timeline::matchColor(int id, qint64 frame, const QString &referenceP
     return colormatch::wheelsToMatch(current, reference, faces);
 }
 
-bool Timeline::trackMask(int id, qint64 frame, int direction, bool all, int method, int effect)
+bool Timeline::trackMask(int id, qint64 frame, int direction, bool all, int method, int effect, int mask)
 {
+    mask = std::clamp(mask, 1, effects::kMaxMasks);
+    const auto K = [mask](const char *suffix) { return effects::maskKey(mask, QLatin1StringView(suffix)); };
     const Clip *clip = m_state.find(id);
     if (m_maskTracking || !clip || clip->kind != "media" || clip->path.isEmpty())
         return false;
     const int index = maskEffect(*clip, effect);
-    if (index < 0 || clip->effects[index].param("maskShape", 0) < 1)
+    if (index < 0 || clip->effects[index].param(K("Shape"), 0) < 1)
         return false;
     const Effect &op = clip->effects[index];
     frame = qBound(clip->start, frame, clip->end() - 1);
     const double startTime = keyTime(*clip, frame);
     masktrack::Mask start;
-    start.x = op.param("maskX", startTime) / 100;
-    start.y = op.param("maskY", startTime) / 100;
-    start.width = op.param("maskWidth", startTime) / 100;
-    start.height = op.param("maskHeight", startTime) / 100;
-    start.rotation = op.param("maskRotation", startTime);
+    start.x = op.param(K("X"), startTime) / 100;
+    start.y = op.param(K("Y"), startTime) / 100;
+    start.width = op.param(K("Width"), startTime) / 100;
+    start.height = op.param(K("Height"), startTime) / 100;
+    start.rotation = op.param(K("Rotation"), startTime);
     // The frames to follow it through, up to the clip's edge.
     const int step = direction < 0 ? -1 : 1;
     QVector<qint64> frames;
@@ -6308,7 +6529,7 @@ bool Timeline::trackMask(int id, qint64 frame, int direction, bool all, int meth
     emit maskTrackingChanged();
     QPointer<Timeline> self(this);
     const auto cancel = m_maskCancel;
-    QThread *worker = QThread::create([self, cancel, id, index, path, usPerFrame, startTime, times, frames, start, method] {
+    QThread *worker = QThread::create([self, cancel, id, index, path, usPerFrame, startTime, times, frames, start, method, K] {
         VideoDecoder decoder(path, false);
         const QSize size(480, 480);
         const QImage first = decoder.isOpen() ? decoder.frameAt(qint64(startTime * usPerFrame), size) : QImage();
@@ -6326,35 +6547,35 @@ bool Timeline::trackMask(int id, qint64 frame, int direction, bool all, int meth
                                          }, Qt::QueuedConnection);
                                          return !cancel->load();
                                      });
-        QMetaObject::invokeMethod(self, [self, id, index, startTime, times, start, found, method] {
+        QMetaObject::invokeMethod(self, [self, id, index, startTime, times, start, found, method, K] {
             if (!self)
                 return;
             self->m_maskTracking = false;
             emit self->maskTrackingChanged();
             if (found.isEmpty() || !self->m_state.find(id))
                 return;
-            QStringList keys{"maskX", "maskY"};
+            QStringList keys{K("X"), K("Y")};
             if (method >= masktrack::LocationScale)
-                keys << "maskWidth" << "maskHeight";
+                keys << K("Width") << K("Height");
             if (method >= masktrack::LocationScaleRotation)
-                keys << "maskRotation";
+                keys << K("Rotation");
             self->edit(tr("Track Mask"), [&](TimelineState &state) {
                 for (const QString &key : keys) {
                     state.setAnimated(id, index, key, true, startTime);
-                    const double value = key == "maskX" ? start.x * 100 : key == "maskY" ? start.y * 100 : key == "maskWidth" ? start.width * 100
-                                       : key == "maskHeight" ? start.height * 100 : start.rotation;
+                    const double value = key == K("X") ? start.x * 100 : key == K("Y") ? start.y * 100 : key == K("Width") ? start.width * 100
+                                       : key == K("Height") ? start.height * 100 : start.rotation;
                     state.setParam(id, index, key, value, startTime);
                 }
                 for (int i = 0; i < found.size(); ++i) {
                     const masktrack::Mask &m = found[i];
-                    state.setParam(id, index, "maskX", m.x * 100, times[i]);
-                    state.setParam(id, index, "maskY", m.y * 100, times[i]);
+                    state.setParam(id, index, K("X"), m.x * 100, times[i]);
+                    state.setParam(id, index, K("Y"), m.y * 100, times[i]);
                     if (method >= masktrack::LocationScale) {
-                        state.setParam(id, index, "maskWidth", m.width * 100, times[i]);
-                        state.setParam(id, index, "maskHeight", m.height * 100, times[i]);
+                        state.setParam(id, index, K("Width"), m.width * 100, times[i]);
+                        state.setParam(id, index, K("Height"), m.height * 100, times[i]);
                     }
                     if (method >= masktrack::LocationScaleRotation)
-                        state.setParam(id, index, "maskRotation", m.rotation, times[i]);
+                        state.setParam(id, index, K("Rotation"), m.rotation, times[i]);
                 }
             });
             emit self->maskTracked(id, int(found.size()));

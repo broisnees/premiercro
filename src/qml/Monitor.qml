@@ -138,9 +138,15 @@ Item {
             Ui.toast(qsTr("Put the playhead over a video clip to mask it."))
             return false
         }
+        // A new mask each time, as Premiere's mask tools add one.
+        const slot = Ui.freeMaskSlot(timeline.masksOf(id, index))
+        if (slot === 0) {
+            Ui.toast(qsTr("This clip has %1 Opacity masks already.").arg(Ui.maxMasks))
+            return false
+        }
         if (Ui.tool === "opacityPen") {
             timeline.selectIds([id])
-            Ui.pickMask(id, index)
+            Ui.pickMask(id, index, slot)
             Ui.maskDrawClip = id
             // The Pen's first click is its first point.
             maskOverlay.drawn = [maskOverlay.toLayer(x, y)]
@@ -152,12 +158,13 @@ Item {
             a = Qt.point(a.x - 0.2, a.y - 0.2)
             b = Qt.point(a.x + 0.4, a.y + 0.4)
         }
-        timeline.setParams(id, index, { maskShape: Ui.tool === "opacityEllipse" ? 1 : 2,
-                                        maskX: (a.x + b.x) * 50, maskY: (a.y + b.y) * 50,
-                                        maskWidth: Math.abs(b.x - a.x) * 100, maskHeight: Math.abs(b.y - a.y) * 100 },
+        const key = (k) => Ui.maskKey(slot, k)
+        timeline.setParams(id, index, { [key("Shape")]: Ui.tool === "opacityEllipse" ? 1 : 2,
+                                        [key("X")]: (a.x + b.x) * 50, [key("Y")]: (a.y + b.y) * 50,
+                                        [key("Width")]: Math.abs(b.x - a.x) * 100, [key("Height")]: Math.abs(b.y - a.y) * 100 },
                            program.position, qsTr("Draw Mask"))
         timeline.selectIds([id])
-        Ui.pickMask(id, index)
+        Ui.pickMask(id, index, slot)
         return true
     }
     readonly property string role: isSource ? "source" : "program"
@@ -1664,7 +1671,11 @@ Item {
                                             : timeline.selection.length > 0 ? timeline.objectMaskTarget(program.position) : 0
                 readonly property bool drawing: Ui.maskDrawClip > 0
                 readonly property int effect: Ui.maskClip === clipId ? Ui.maskEffect : -1
+                // Which of its masks: the one picked, else its first.
+                readonly property int pickedSlot: Ui.maskClip === clipId ? Ui.maskSlot : 1
+                property int slot: 1
                 onEffectChanged: refresh()
+                onPickedSlotChanged: refresh()
                 property var geo: ({})
                 property var info: ({ shape: 0 })
                 property var drawn: []
@@ -1718,12 +1729,12 @@ Item {
                 function readValues() {
                     const c = clipId > 0 ? timeline.clip(clipId) : null
                     const all = c ? c.effects : []
-                    const fx = effect >= 0 && all[effect] ? all[effect] : all.find(e => e.type === "opacity" && e.params.some(q => q.key === "maskShape" && q.value >= 1))
+                    const fx = effect >= 0 && all[effect] ? all[effect] : all.find(e => e.type === "opacity")
                     fxIndex = fx ? fx.index : -1
-                    const val = (k) => { const q = fx ? fx.params.find(q => q.key === k) : null; return q ? q.value : 0 }
-                    feather = val("maskFeather")
-                    expansion = val("maskExpansion")
-                    maskRotation = val("maskRotation")
+                    const val = (k) => { const q = fx ? fx.params.find(q => q.key === Ui.maskKey(slot, k)) : null; return q ? q.value : 0 }
+                    feather = val("Feather")
+                    expansion = val("Expansion")
+                    maskRotation = val("Rotation")
                 }
                 // The outline in this item's pixels, its centre and its top.
                 readonly property var viewOutline: (info.outline || []).map(p => toView(p.x, p.y))
@@ -1763,7 +1774,14 @@ Item {
                     // Placing the layer composes the frame (opening and
                     // decoding its media), too slow for every scrub step: only
                     // a clip with a mask, or one being drawn, needs it.
-                    if (!drawing && !(timeline.maskOutline(clipId, program.position, 1000, 1000, effect).shape > 0)) {
+                    // The picked mask, or the effect's first when that one's gone.
+                    if (drawing) {
+                        slot = pickedSlot
+                    } else {
+                        const used = timeline.masksOf(clipId, effect)
+                        slot = used.indexOf(pickedSlot) >= 0 ? pickedSlot : used.length > 0 ? used[0] : pickedSlot
+                    }
+                    if (!drawing && !(timeline.maskOutline(clipId, program.position, 1000, 1000, effect, slot).shape > 0)) {
                         geo = ({})
                         info = ({ shape: 0 })
                         // Cleared once: repainting the empty, monitor-sized
@@ -1788,7 +1806,7 @@ Item {
                             lastGeoKey = key
                         }
                     }
-                    info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h, effect) : ({ shape: 0 })
+                    info = geo.w ? timeline.maskOutline(clipId, program.position, geo.w, geo.h, effect, slot) : ({ shape: 0 })
                     readValues()
                     canvas.showing = true
                     canvas.requestPaint()
@@ -1818,7 +1836,7 @@ Item {
                 }
                 function finishDrawing() {
                     if (drawn.length >= 3)
-                        timeline.setMaskPoints(clipId, program.position, drawn.map(p => ({ x: p.x, y: p.y })), 4, effect)
+                        timeline.setMaskPoints(clipId, program.position, drawn.map(p => ({ x: p.x, y: p.y })), 4, effect, slot)
                     Ui.maskDrawClip = 0
                 }
                 Keys.onReturnPressed: finishDrawing()
@@ -1940,7 +1958,7 @@ Item {
                         const cmd = (event.modifiers & Qt.ControlModifier) !== 0
                         const point = hitPoint(event.x, event.y)
                         if (point >= 0 && cmd) {
-                            timeline.removeMaskPoint(o.clipId, program.position, point, o.effect)
+                            timeline.removeMaskPoint(o.clipId, program.position, point, o.effect, o.slot)
                             return
                         }
                         if (point >= 0) {
@@ -1952,7 +1970,7 @@ Item {
                             const shape = o.info.shape
                             const q = o.toView(o.info.points[point].x, o.info.points[point].y)
                             const p = o.toLayer(q.x, q.y)
-                            timeline.moveMaskPoint(o.clipId, program.position, point, p.x, p.y, o.geo.w, o.geo.h, o.effect)
+                            timeline.moveMaskPoint(o.clipId, program.position, point, p.x, p.y, o.geo.w, o.geo.h, o.effect, o.slot)
                             o.dragPoint = shape === 1 ? point * 2 : point
                             o.dragAt = q
                             return
@@ -1962,7 +1980,7 @@ Item {
                         if (edgeHandles.visible && near(expansionHandle)) { what = "expansion"; o.beginDrag(); return }
                         if (cmd && o.nearPath(event.x, event.y, 6)) {
                             const p = o.toLayer(event.x, event.y)
-                            timeline.insertMaskPoint(o.clipId, program.position, p.x, p.y, o.geo.w, o.geo.h, o.effect)
+                            timeline.insertMaskPoint(o.clipId, program.position, p.x, p.y, o.geo.w, o.geo.h, o.effect, o.slot)
                             return
                         }
                         // Just outside the edge: turn the mask about its center,
@@ -1988,15 +2006,16 @@ Item {
                         const o = maskOverlay
                         if (!pressed || !o.dragging)
                             return
-                        const clip = o.clipId, index = o.fxIndex, fx = o.effect, w = o.geo.w, h = o.geo.h
+                        const clip = o.clipId, index = o.fxIndex, fx = o.effect, w = o.geo.w, h = o.geo.h, slot = o.slot
+                        const key = (k) => Ui.maskKey(slot, k)
                         if (what === "point") {
                             o.dragAt = Qt.point(event.x, event.y)
                             const p = o.toLayer(event.x, event.y), point = o.dragPoint
-                            o.queue(() => timeline.moveMaskPoint(clip, program.position, point, p.x, p.y, w, h, fx))
+                            o.queue(() => timeline.moveMaskPoint(clip, program.position, point, p.x, p.y, w, h, fx, slot))
                         } else if (what === "move") {
                             const c = o.toView(startCenter.x, startCenter.y)
                             const to = o.toLayer(c.x + event.x - start.x, c.y + event.y - start.y)
-                            o.queue(() => timeline.setParams(clip, index, { maskX: to.x * 100, maskY: to.y * 100 }, program.position, qsTr("Move Mask")))
+                            o.queue(() => timeline.setParams(clip, index, { [key("X")]: to.x * 100, [key("Y")]: to.y * 100 }, program.position, qsTr("Move Mask")))
                         } else if (what === "rotate") {
                             const c = o.viewCenter
                             const a0 = Math.atan2(start.y - c.y, start.x - c.x), a1 = Math.atan2(event.y - c.y, event.x - c.x)
@@ -2006,15 +2025,15 @@ Item {
                             if (event.modifiers & Qt.ShiftModifier)
                                 r = Math.round(r / 15) * 15
                             const value = Math.round(r * 10) / 10
-                            o.queue(() => timeline.setParams(clip, index, { maskRotation: value }, program.position, qsTr("Mask Rotation")))
+                            o.queue(() => timeline.setParams(clip, index, { [key("Rotation")]: value }, program.position, qsTr("Mask Rotation")))
                         } else if (what === "expansion") {
                             const value = Math.round((o.viewTop.y - event.y) / Math.max(0.001, o.s) * 10) / 10
                             o.expansion = value
-                            o.queue(() => timeline.setParams(clip, index, { maskExpansion: value }, program.position, qsTr("Mask Expansion")))
+                            o.queue(() => timeline.setParams(clip, index, { [key("Expansion")]: value }, program.position, qsTr("Mask Expansion")))
                         } else if (what === "feather") {
                             const value = Math.max(0, Math.round((edgeHandles.expansionY - 12 - event.y) / Math.max(0.001, o.s) * 10) / 10)
                             o.feather = value
-                            o.queue(() => timeline.setParams(clip, index, { maskFeather: value }, program.position, qsTr("Mask Feather")))
+                            o.queue(() => timeline.setParams(clip, index, { [key("Feather")]: value }, program.position, qsTr("Mask Feather")))
                         }
                         canvas.requestPaint()
                     }
@@ -2651,7 +2670,9 @@ Item {
             player: monitor.player
             inPoint: monitor.markIn
             outPoint: monitor.markOut
-            markers: monitor.isSource || prefs["monitorShowMarkers_" + monitor.role] === false ? [] : timeline.markers
+            // The Source's markers are the media's own (session.sourceMarkers).
+            markers: prefs["monitorShowMarkers_" + monitor.role] === false ? [] : monitor.isSource ? session.sourceMarkers : timeline.markers
+            editMarkers: !monitor.isSource
             notes: monitor.isSource ? [] : reviewNotes.current
             showNumbers: prefs["monitorRulerNumbers_" + monitor.role] === true
             // Marks dragged on the ruler: the sequence's as one undo step.

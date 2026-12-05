@@ -134,12 +134,10 @@
   "wait": 150
  },
  {
-  "drag": [
-   732,
-   688,
-   1532,
-   788
-  ]
+  "eval": "const lanes = (function f(o) { if (!o) return null; if (o.objectName === 'timelineLanes') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(win.contentItem); const v = timeline.clip(timeline.clipAt(0, 10)).track; const a = timeline.clip(timeline.clipAt(timeline.tracks.find(x => !x.video).index, 10)).track; const row = (i) => timelinePanel.tracks.findIndex(x => x.index === i); const empty = row(timeline.tracks.find(x => x.video && x.index !== v).index); const ra = row(a); const from = lanes.mapToItem(null, 50 * timelinePanel.ppf - timelinePanel.viewLeft, timelinePanel.rowY(empty) + timelinePanel.heightOf(empty) / 2); const to = lanes.mapToItem(null, 220 * timelinePanel.ppf - timelinePanel.viewLeft, timelinePanel.rowY(ra) + timelinePanel.heightOf(ra) / 2); Ui.transitionClipboard = [Math.round(from.x), Math.round(from.y), Math.round(to.x), Math.round(to.y)]; true"
+ },
+ {
+  "drag": "Ui.transitionClipboard"
  },
  {
   "wait": 150

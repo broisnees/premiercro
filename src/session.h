@@ -16,6 +16,8 @@ class Session : public QObject {
     Q_PROPERTY(QString sourceName READ sourceName NOTIFY sourceChanged)
     Q_PROPERTY(qint64 sourceIn READ sourceIn NOTIFY sourceMarksChanged)
     Q_PROPERTY(qint64 sourceOut READ sourceOut NOTIFY sourceMarksChanged)
+    // The Source Monitor's markers (on the media): [{frame, us, name, comment, color}].
+    Q_PROPERTY(QVariantList sourceMarkers READ sourceMarkers NOTIFY sourceMarkersChanged)
 
 public:
     Session(MediaPool *pool, Timeline *timeline, Player *program, Player *source, QObject *parent = nullptr);
@@ -37,6 +39,10 @@ public:
     Q_INVOKABLE void markSourceIn();
     Q_INVOKABLE void markSourceOut();
     Q_INVOKABLE void clearSourceMarks();
+    // M in the Source Monitor: a marker on the media at the playhead.
+    Q_INVOKABLE bool addSourceMarker();
+    Q_INVOKABLE bool removeSourceMarker(qint64 frame);
+    QVariantList sourceMarkers() const;
     // In and Out as frames (-1 for none): the marks dragged on the ruler.
     Q_INVOKABLE void setSourceRangeFrames(qint64 in, qint64 out);
     Q_INVOKABLE bool editSource(bool overwrite);
@@ -50,6 +56,7 @@ public:
 signals:
     void sourceChanged();
     void sourceMarksChanged();
+    void sourceMarkersChanged();
     void sourceEdited(); // an Insert or Overwrite from the Source monitor landed
     void fitClipNeeded(bool overwrite, qint64 sourceFrames, qint64 sequenceFrames);
     void message(const QString &text);

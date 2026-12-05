@@ -483,6 +483,12 @@ ApplicationWindow {
             Ui.selectedCaption = 0
             return
         }
+        // A picked mask goes first, from Effect Controls or the Program
+        // Monitor, as Premiere's Delete does.
+        if ((Ui.activePanel === "effectControls" || Ui.activePanel === "program") && Ui.selectedKeys.length === 0 && Ui.maskClip > 0
+                && timeline.masksOf(Ui.maskClip, Ui.maskEffect).indexOf(Ui.maskSlot) >= 0
+                && effectControlsPanel.deleteMask(Ui.maskClip, Ui.maskEffect, Ui.maskSlot))
+            return
         if (Ui.activePanel === "effectControls" && Ui.selectedKeys.length === 0 && effectControlsPanel.removeSelectedEffect())
             return
         if (Ui.activePanel === "effects" && effectsPanel.deletePicked())
@@ -1174,6 +1180,11 @@ ApplicationWindow {
             { id: "markers.clearOut", label: qsTr("Clear Out"), category: qsTr("Markers"), keys: ["Ctrl+Shift+O"], run: () => Ui.activeMonitor === "source" ? session.clearSourceMarks() : timeline.setOutPoint(-1) },
             { id: "markers.clearInOut", label: qsTr("Clear In and Out"), category: qsTr("Markers"), keys: ["Ctrl+Shift+X"], run: () => Ui.activeMonitor === "source" ? session.clearSourceMarks() : timeline.clearInOut() },
             { id: "markers.add", label: qsTr("Add Marker"), category: qsTr("Markers"), keys: ["M"], run: () => {
+                // In the Source Monitor, a marker on the clip's media.
+                if (Ui.activePanel === "source") {
+                    session.addSourceMarker()
+                    return
+                }
                 // M on an existing marker opens it, as pressing M twice does in Premiere.
                 if (timeline.markerIndexAt(program.position) >= 0) Ui.editMarker(program.position)
                 else timeline.addMarker(program.position)
@@ -3239,6 +3250,7 @@ ApplicationWindow {
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
     Connections { target: Ui; function onClipFxRequested(clipId, index) { trackFxEditor.showClip(clipId, index) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }
+    Connections { target: Ui; function onClipMarkerEditRequested(clipId, frame) { markerDialog.openForClip(clipId, frame) } }
     ConfirmDialog { id: confirm }
     // Agents driving this window (a1edit mcp --attach): confirm prompts and toasts.
     AgentControl {}

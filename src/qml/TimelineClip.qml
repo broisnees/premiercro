@@ -620,6 +620,9 @@ Item {
 
         // A clip marker's flag under the pointer: the flags sit in the body,
         // under this area, so their clicks are taken here.
+        // The clip marker being dragged (its source frame), or -1.
+        property real markerDrag: -1
+        property bool markerMoved: false
         function markerAt(x, y) {
             if (y > 12 || !(typeof prefs === "undefined" || prefs.timelineClipMarkers))
                 return null
@@ -640,6 +643,10 @@ Item {
                     clipMarkerMenuLoader.item.popup()
                 } else {
                     program.seek(at)
+                    // A drag from here moves the marker.
+                    markerDrag = marker.frame
+                    markerMoved = false
+                    pressAt = mapToItem(clipItem.parent, event.x, event.y)
                 }
                 return
             }
@@ -710,6 +717,21 @@ Item {
                 panel.razorX = panel.razorFrame(p.x) * panel.ppf
             if (!pressed || Ui.tool === "razor")
                 return
+            if (markerDrag >= 0) {
+                if (!markerMoved && Math.abs(p.x - pressAt.x) < 3)
+                    return
+                if (!markerMoved) {
+                    markerMoved = true
+                    timeline.beginGesture()
+                }
+                // An edit only when the frame under the pointer changes.
+                const to = Math.round(p.x / panel.ppf)
+                const moved = timeline.moveClipMarker(clipItem.clipId, markerDrag, to)
+                if (moved >= 0)
+                    markerDrag = moved
+                panel.hint = timeline.timecode(Math.max(clipItem.start, Math.min(clipItem.start + clipItem.length - 1, to)))
+                return
+            }
             const dx = p.x - pressAt.x, dy = p.y - pressAt.y
             if (!dragging && Math.abs(dx) < 4 && Math.abs(dy) < 4)
                 return
@@ -800,6 +822,14 @@ Item {
         onReleased: (event) => {
             if (event.button === Qt.RightButton)
                 return
+            if (markerDrag >= 0) {
+                if (markerMoved)
+                    timeline.endGesture()
+                markerDrag = -1
+                markerMoved = false
+                panel.hint = ""
+                return
+            }
             if (Ui.tool === "spectralRepair") {
                 const shown = penMarquee.visible && penMarquee.width > 2 && penMarquee.height > 2
                 penMarquee.visible = false
@@ -874,6 +904,12 @@ Item {
         }
         onEntered: if (Ui.tool === "select") Ui.statusHint = qsTr("Click to select, or drag to move clip. Use Shift, Alt, and Ctrl for other options.")
         onDoubleClicked: (mouse) => {
+            // A clip marker's flag: its Marker dialog.
+            const marker = Ui.tool === "select" ? markerAt(mouse.x, mouse.y) : null
+            if (marker) {
+                Ui.clipMarkerEditRequested(clipItem.clipId, marker.frame)
+                return
+            }
             if (clipItem.kind === "leader") {
                 Ui.leaderEditRequested(clipItem.clipId)
                 return

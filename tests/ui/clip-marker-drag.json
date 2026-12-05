@@ -1,0 +1,71 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "const id = timeline.topVideoClipAt(30); timeline.addClipMarker(id, 30); timeline.addClipMarker(id, 60); Ui.transitionClipboard = { id: id }; true"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "eval": "const C = Ui.transitionClipboard; const out = []; (function w(o) { if (!o) return; if (o.clipId === C.id && o.clipMarkers !== undefined) out.push(o); for (const c of Array.from(o.children || [])) w(c) })(win.contentItem); C.clip = out[0]; const flags = []; (function w(o) { if (!o) return; if (o.modelData && o.modelData.frame !== undefined && o.modelData.x !== undefined && o.width === 8) flags.push(o); for (const c of Array.from(o.children || [])) w(c) })(C.clip); const f = flags.find(x => x.modelData.frame === 60); const g = f.mapToItem(null, 4, 4); C.at = [g.x, g.y]; C.to = [g.x + 20 * timelinePanel.ppf, g.y]; true"
+ },
+ {
+  "eval": "Ui.transitionClipboard.drag = Ui.transitionClipboard.at.concat(Ui.transitionClipboard.to); Ui.transitionClipboard.undoBefore = timeline.historyIndex; true"
+ },
+ {
+  "drag": "Ui.transitionClipboard.drag"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "(() => { const m = timeline.clip(Ui.transitionClipboard.id).markers.map(m => m.frame); return m.indexOf(60) < 0 && m.some(f => f >= 78 && f <= 82) })()",
+  "note": "dragging a clip marker's flag moves it along the clip"
+ },
+ {
+  "check": "timeline.historyIndex === Ui.transitionClipboard.undoBefore + 1",
+  "note": "the whole drag is one undo step"
+ },
+ {
+  "eval": "timeline.undo(); true"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "timeline.clip(Ui.transitionClipboard.id).markers.map(m => m.frame).join(',') === '30,60'",
+  "note": "undo puts it back"
+ },
+ {
+  "eval": "const C = Ui.transitionClipboard; C.moved = timeline.moveClipMarker(C.id, 60, 30); true"
+ },
+ {
+  "check": "Ui.transitionClipboard.moved === 60",
+  "note": "it won't land on another marker"
+ },
+ {
+  "doubleClick": "Ui.transitionClipboard.at"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "check": "markerDialog.visible && markerDialog.clipId === Ui.transitionClipboard.id && markerDialog.frame === 60",
+  "note": "double-clicking a clip marker opens the Marker dialog for it"
+ },
+ {
+  "eval": "markerDialog.color = 3; Array.from(markerDialog.contentItem ? [] : []); const f = (function w(o) { if (!o) return null; if (o.placeholderText === qsTr('Marker name')) return o; for (const c of Array.from(o.children || [])) { const r = w(c); if (r) return r } return null })(markerDialog.contentItem); f.text = 'Clap'; markerDialog.save(); markerDialog.close(); true"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(() => { const m = timeline.clipMarkerList(Ui.transitionClipboard.id).find(m => m.frame === 60); return m && m.name === 'Clap' && m.color === 3 })()",
+  "note": "OK saves its name and color"
+ },
+ {
+  "quit": 0
+ }
+]

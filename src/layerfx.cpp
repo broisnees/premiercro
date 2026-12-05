@@ -10,6 +10,8 @@
 #include "timelinestate.h"
 
 #include <QColor>
+#include <QDataStream>
+#include <QIODevice>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRandomGenerator>
@@ -1570,7 +1572,43 @@ void add(QVector<Pass> &passes, const Effect &e, const Context &c)
         passes.append(pass);
 }
 
+namespace {
+void maskKey(QDataStream &out, const Pass::Mask &mask)
+{
+    out << mask.shape << mask.rect << mask.rotation << mask.expansion << mask.feather << mask.opacity << mask.invert << mask.points
+        << mask.layerSize << quint32(mask.more.size());
+    for (const Pass::Mask &other : mask.more)
+        maskKey(out, other);
+}
+QImage drawCoverage(const Pass::Mask &mask, QSize size);
+}
+
+// A still mask is the same picture every frame: the last few are kept per
+// thread (a feathered mask at 1024 pixels costs about 3 ms to draw).
 QImage maskCoverage(const Pass::Mask &mask, QSize size)
+{
+    QByteArray key;
+    {
+        QDataStream out(&key, QIODevice::WriteOnly);
+        out << size;
+        maskKey(out, mask);
+    }
+    thread_local QList<std::pair<QByteArray, QImage>> recent;
+    for (qsizetype i = 0; i < recent.size(); ++i)
+        if (recent[i].first == key) {
+            if (i > 0)
+                recent.move(i, 0);
+            return recent.first().second;
+        }
+    QImage cover = drawCoverage(mask, size);
+    recent.prepend({key, cover});
+    if (recent.size() > 6)
+        recent.removeLast();
+    return cover;
+}
+
+namespace {
+QImage drawCoverage(const Pass::Mask &mask, QSize size)
 {
     const QSizeF layer = mask.layerSize.isEmpty() ? QSizeF(size) : mask.layerSize;
     const QRectF box(mask.rect.x() * layer.width(), mask.rect.y() * layer.height(), mask.rect.width() * layer.width(),
@@ -1585,7 +1623,17 @@ QImage maskCoverage(const Pass::Mask &mask, QSize size)
             line[x] = uchar(std::lround(c * opacity));
         }
     }
+    for (const Pass::Mask &other : mask.more) {
+        const QImage add = drawCoverage(other, size);
+        for (int y = 0; y < cover.height(); ++y) {
+            uchar *line = cover.scanLine(y);
+            const uchar *in = add.constScanLine(y);
+            for (int x = 0; x < cover.width(); ++x)
+                line[x] = std::max(line[x], in[x]);
+        }
+    }
     return cover;
+}
 }
 
 QImage channelCoverage(const Pass &pass, QSize size)
@@ -1631,7 +1679,7 @@ void addColorAdjust(QVector<Pass> &passes, const Effect &adjust, const QVector<c
         ++count;
     };
     // The Adjustment's own mask parameters (Effect Controls' mask tools).
-    if (adjust.param("maskShape", time) >= 1) {
+    if (effects::hasMask(adjust, time)) {
         Pass::Mask own;
         readMask(adjust, time, layerSize, &own);
         addShape(own, 0);
@@ -1662,24 +1710,44 @@ void addColorAdjust(QVector<Pass> &passes, const Effect &adjust, const QVector<c
     passes.append(pass);
 }
 
-void readMask(const Effect &effect, double time, QSizeF layerSize, Pass::Mask *mask)
+namespace {
+void readSlot(const Effect &effect, int slot, double time, QSizeF layerSize, Pass::Mask *mask)
 {
     *mask = {};
-    mask->shape = int(effect.param("maskShape", time));
+    auto key = [slot](const char *suffix) { return effects::maskKey(slot, QLatin1StringView(suffix)); };
+    mask->shape = int(effect.param(key("Shape"), time));
     if (mask->shape <= 0) {
         mask->shape = 0;
         return;
     }
-    const double w = effect.param("maskWidth", time) / 100, h = effect.param("maskHeight", time) / 100;
-    mask->rect = QRectF(effect.param("maskX", time) / 100 - w / 2, effect.param("maskY", time) / 100 - h / 2, w, h);
-    mask->feather = effect.param("maskFeather", time);
-    mask->expansion = effect.param("maskExpansion", time);
-    mask->opacity = effect.param("maskOpacity", time) / 100;
-    mask->rotation = effect.param("maskRotation", time);
-    mask->invert = effect.param("maskInvert", time) >= 0.5;
+    const double w = effect.param(key("Width"), time) / 100, h = effect.param(key("Height"), time) / 100;
+    mask->rect = QRectF(effect.param(key("X"), time) / 100 - w / 2, effect.param(key("Y"), time) / 100 - h / 2, w, h);
+    mask->feather = effect.param(key("Feather"), time);
+    mask->expansion = effect.param(key("Expansion"), time);
+    mask->opacity = effect.param(key("Opacity"), time) / 100;
+    mask->rotation = effect.param(key("Rotation"), time);
+    mask->invert = effect.param(key("Invert"), time) >= 0.5;
     mask->layerSize = layerSize;
     if (mask->shape >= maskshape::Polygon)
-        mask->points = maskshape::parsePoints(effect.strings.value("maskPoints").toString());
+        mask->points = maskshape::parsePoints(effect.strings.value(key("Points")).toString());
+}
+}
+
+void readMask(const Effect &effect, double time, QSizeF layerSize, Pass::Mask *mask)
+{
+    readSlot(effect, 1, time, layerSize, mask);
+    for (int slot = 2; slot <= effects::kMaxMasks; ++slot) {
+        if (!effect.params.contains(effects::maskKey(slot, QLatin1String("Shape"))))
+            continue;
+        Pass::Mask other;
+        readSlot(effect, slot, time, layerSize, &other);
+        if (other.shape == 0)
+            continue;
+        if (mask->shape == 0) // mask 1 deleted: the first left leads
+            *mask = std::move(other);
+        else
+            mask->more.push_back(std::move(other));
+    }
 }
 
 void apply(QImage &image, const QVector<Pass> &passes)

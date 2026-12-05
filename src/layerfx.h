@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <QVector>
 #include <memory>
+#include <vector>
 
 struct Clip;
 struct ColorLut;
@@ -47,6 +48,8 @@ struct Pass {
         bool invert = false;
         QVector<QPointF> points;
         QSizeF layerSize;
+        // The effect's other masks (Mask (2), (3)...), added to this one.
+        std::vector<Mask> more;
     } mask;
     // A Color Mode Adjustment (colorAdjust()): its grade as a table, read
     // like the layer's own, and up to four shape masks drawn into the red,
@@ -57,9 +60,11 @@ struct Pass {
 };
 
 // The mask's coverage at `size` pixels, 0..255 (Grayscale8), inverted and
-// scaled by its opacity already.
+// scaled by its opacity already, with its `more` masks added (the most of
+// each).
 QImage maskCoverage(const Pass::Mask &mask, QSize size);
-// Reads an effect's mask parameters into `mask` (shape 0 when it has none).
+// Reads an effect's mask parameters into `mask` (shape 0 when it has none):
+// its first mask with a shape, the others in `more`.
 void readMask(const Effect &effect, double time, QSizeF layerSize, Pass::Mask *mask);
 // A pass's shape masks as one picture at `size`: channel k (red, green,
 // blue, alpha) holds channels[k]'s coverage. Format_RGBA8888.

@@ -319,6 +319,87 @@ Item {
         return head + ":" + String(Math.round(seconds * rate) % rate).padStart(5, "0")
     }
 
+    // A mask group's twirl key: Mask (1) keeps the key it always had.
+    function maskGroupKey(clipId, index, slot) { return clipId + ":" + index + ":mask" + (slot > 1 ? slot : "") }
+    // Mask heading menu: Copy / Paste and the rest, for the mask right-clicked.
+    property int menuMaskClip: 0
+    property int menuMaskEffect: -1
+    property int menuMaskSlot: 1
+    property bool menuMaskPaste: false
+    function openMaskMenu(clipId, index, slot, item, x, y) {
+        menuMaskClip = clipId
+        menuMaskEffect = index
+        menuMaskSlot = slot
+        menuMaskPaste = timeline.hasCopiedMask()
+        maskMenuLoader.active = true
+        const p = item.mapToItem(controls, x, y)
+        maskMenuLoader.item.popup(controls, p.x, p.y)
+    }
+    function renameMaskAt(clipId, index, slot) {
+        renameMaskClip = clipId
+        renameMaskEffect = index
+        renameMaskSlot = slot
+    }
+    property int renameMaskClip: 0
+    property int renameMaskEffect: -1
+    property int renameMaskSlot: 0
+    Loader {
+        id: maskMenuLoader
+        active: false
+        sourceComponent: PMenu {
+            objectName: "maskMenu"
+            PMenuItem {
+                text: qsTr("Rename")
+                onTriggered: controls.renameMaskAt(controls.menuMaskClip, controls.menuMaskEffect, controls.menuMaskSlot)
+            }
+            PMenuItem {
+                text: qsTr("Duplicate")
+                onTriggered: {
+                    const slot = timeline.duplicateMask(controls.menuMaskClip, controls.menuMaskEffect, controls.menuMaskSlot)
+                    if (slot > 0)
+                        Ui.pickMask(controls.menuMaskClip, controls.menuMaskEffect, slot)
+                }
+            }
+            PMenuItem {
+                text: qsTr("Delete")
+                onTriggered: controls.deleteMask(controls.menuMaskClip, controls.menuMaskEffect, controls.menuMaskSlot)
+            }
+            PMenuSeparator {}
+            PMenuItem {
+                text: qsTr("Copy")
+                onTriggered: timeline.copyMask(controls.menuMaskClip, controls.menuMaskEffect, controls.menuMaskSlot)
+            }
+            PMenuItem {
+                text: qsTr("Paste")
+                enabled: controls.menuMaskPaste
+                onTriggered: {
+                    const slot = timeline.pasteMask(controls.menuMaskClip, controls.menuMaskEffect)
+                    if (slot > 0)
+                        Ui.pickMask(controls.menuMaskClip, controls.menuMaskEffect, slot)
+                }
+            }
+        }
+    }
+    function deleteMask(clipId, index, slot) {
+        if (!timeline.deleteMask(clipId, index, slot))
+            return false
+        if (Ui.maskClip === clipId && Ui.maskEffect === index && Ui.maskSlot === slot) {
+            const left = timeline.masksOf(clipId, index)
+            if (left.length > 0)
+                Ui.maskSlot = left[0]
+            else
+                Ui.pickMask(0, -1)
+        }
+        return true
+    }
+    // A new mask on the effect (the mask buttons add one, as Premiere's).
+    function addMask(clipId, index, shape) {
+        const slot = timeline.addMask(clipId, program.position, shape, index)
+        if (slot > 0)
+            Ui.pickMask(clipId, index, slot)
+        return slot
+    }
+
     // Color Mode's rows in Premiere's groups. `fx` may be another block's
     // (an Adjustment shown under its last mask), so each row names its effect.
     function colorModeRows(fx) {
@@ -415,22 +496,29 @@ Item {
                 rows.push({ kind: "param", param: byKey.antiFlicker, label: byKey.antiFlicker.label })
             return rows
         }
-        // The mask rows Opacity and Lumetri share.
+        // The mask rows Opacity and Lumetri share: a group for each mask,
+        // Mask (1), (2)... (their keys numbered as Ui.maskKey).
         const maskRows = () => {
-            if (byKey.maskShape.value >= 1) {
+            for (let k = 1; k <= Ui.maxMasks; ++k) {
+                const at = (suffix) => byKey[Ui.maskKey(k, suffix)]
+                const shape = at("Shape")
+                if (!shape || shape.value < 1)
+                    continue
                 // Premiere's group: the mask's own heading, picked to show
                 // and edit it in the Program Monitor, twirled shut to hide.
-                rows.push({ kind: "maskHeader", param: byKey.maskShape, label: qsTr("Mask (%1)").arg(1) })
-                rows.push({ kind: "maskPath", param: byKey.maskShape, label: qsTr("Mask Path") })
-                rows.push({ kind: "pair", label: qsTr("Mask Center"), params: [byKey.maskX, byKey.maskY], offset: [0, 0] })
-                rows.push({ kind: "pair", label: qsTr("Mask Size"), params: [byKey.maskWidth, byKey.maskHeight], offset: [0, 0] })
-                if (byKey.maskRotation)
-                    rows.push({ kind: "param", param: byKey.maskRotation, label: byKey.maskRotation.label })
-                rows.push({ kind: "param", param: byKey.maskFeather, label: byKey.maskFeather.label })
-                if (byKey.maskOpacity)
-                    rows.push({ kind: "param", param: byKey.maskOpacity, label: byKey.maskOpacity.label })
-                rows.push({ kind: "param", param: byKey.maskExpansion, label: byKey.maskExpansion.label })
-                rows.push({ kind: "check", param: byKey.maskInvert, label: byKey.maskInvert.label })
+                const named = (fx.strings || []).find(s => s.key === Ui.maskKey(k, "Name"))
+                rows.push({ kind: "maskHeader", param: shape, slot: k, invert: at("Invert"),
+                            label: named && named.value ? named.value : qsTr("Mask (%1)").arg(k) })
+                rows.push({ kind: "maskPath", param: shape, slot: k, label: qsTr("Mask Path") })
+                rows.push({ kind: "pair", slot: k, label: qsTr("Mask Center"), params: [at("X"), at("Y")], offset: [0, 0] })
+                rows.push({ kind: "pair", slot: k, label: qsTr("Mask Size"), params: [at("Width"), at("Height")], offset: [0, 0] })
+                if (at("Rotation"))
+                    rows.push({ kind: "param", slot: k, param: at("Rotation"), label: at("Rotation").label })
+                rows.push({ kind: "param", slot: k, param: at("Feather"), label: at("Feather").label })
+                if (at("Opacity"))
+                    rows.push({ kind: "param", slot: k, param: at("Opacity"), label: at("Opacity").label })
+                rows.push({ kind: "param", slot: k, param: at("Expansion"), label: at("Expansion").label })
+                rows.push({ kind: "check", slot: k, param: at("Invert"), label: at("Invert").label })
             }
         }
         if (fx.type === "opacity") {
@@ -482,8 +570,8 @@ Item {
         // Opacity, and the mask's rows after the effect's own.
         if (byKey.maskShape)
             rows.push({ kind: "maskTools", param: byKey.maskShape, label: "" })
-        const maskKeys = ["maskShape", "maskX", "maskY", "maskWidth", "maskHeight", "maskRotation", "maskFeather", "maskOpacity", "maskExpansion", "maskInvert"]
-        const list = fx.params.filter(p => !byKey.maskShape || !maskKeys.includes(p.key))
+        const maskKey = /^mask\d?(Shape|X|Y|Width|Height|Rotation|Feather|Opacity|Expansion|Invert)$/
+        const list = fx.params.filter(p => !byKey.maskShape || !maskKey.test(p.key))
         // Dynamics Processing with a drawn curve: Threshold, Ratio and Knee
         // no longer shape it, so they show dimmed.
         const curveDrawn = fx.type === "compressor" && ((fx.strings || []).find(s => s.key === "curve") || {}).value > ""
@@ -1619,11 +1707,9 @@ Item {
             const others = fx && (fx.type === "colorMode" || fx.type === "colorMask") ? clipData.effects : null
             let all = fx && fx.params ? controls.rowsFor(fx, others) : []
             // A twirled-shut mask keeps only its heading.
-            if (controls.collapsed[clipId + ":" + fx.index + ":mask"]) {
-                const isMask = (p) => !!p && p.key.startsWith("mask")
-                all = all.filter(r => r.kind === "maskHeader" || r.kind === "maskTools"
-                                      || !(r.kind === "maskPath" || (r.kind === "pair" ? r.params.some(isMask) : isMask(r.param))))
-            }
+            const shut = (k) => controls.collapsed[controls.maskGroupKey(clipId, fx.index, k)] === true
+            if (all.some(r => r.kind === "maskHeader" && shut(r.slot)))
+                all = all.filter(r => r.kind === "maskHeader" || r.kind === "maskTools" || !r.slot || !shut(r.slot))
             if (bypassParam)
                 all = all.filter(r => r.param !== bypassParam)
             if (!controls.onlyKeyframed)
@@ -2152,13 +2238,19 @@ Item {
             MouseArea { id: errorHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
             PTip { visible: errorHover.containsMouse; text: propertyRow.modError }
         }
-        // A mask's heading: twirl, name on a bar lit while it's picked.
+        // A mask's heading: twirl, name on a bar lit while it's picked, the
+        // Inverted switch; right-click for its menu, double-click to rename.
         Rectangle {
+            id: maskHeading
             objectName: "maskHeader"
             visible: propertyRow.row.kind === "maskHeader"
-            readonly property string key: propertyRow.clipId + ":" + propertyRow.effectIndex + ":mask"
+            readonly property int slot: propertyRow.row.slot || 1
+            readonly property string key: controls.maskGroupKey(propertyRow.clipId, propertyRow.effectIndex, slot)
             readonly property bool shut: controls.collapsed[key] === true
-            readonly property bool picked: Ui.maskClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex
+            readonly property bool picked: Ui.maskClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex && Ui.maskSlot === slot
+            readonly property bool renaming: visible && controls.renameMaskClip === propertyRow.clipId
+                                             && controls.renameMaskEffect === propertyRow.effectIndex && controls.renameMaskSlot === slot
+            readonly property bool inverted: !!propertyRow.row.invert && propertyRow.row.invert.value >= 0.5
             x: 22
             width: Math.max(80, controls.leftWidth - 64)
             height: 20
@@ -2175,18 +2267,26 @@ Item {
             }
             Text {
                 x: 22
+                width: parent.width - 48
+                visible: !maskHeading.renaming
                 anchors.verticalCenter: parent.verticalCenter
                 text: propertyRow.row.label || ""
                 color: parent.picked ? Style.strong : Style.text
                 font.family: Style.font
                 font.pixelSize: Style.body + 1
+                elide: Text.ElideRight
             }
             MouseArea {
                 id: headerHover
                 anchors.fill: parent
                 hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: (event) => {
                     const header = parent
+                    if (event.button === Qt.RightButton) {
+                        controls.openMaskMenu(propertyRow.clipId, propertyRow.effectIndex, header.slot, header, event.x, event.y)
+                        return
+                    }
                     if (event.x < 20) {
                         const next = Object.assign({}, controls.collapsed)
                         next[header.key] = !header.shut
@@ -2195,13 +2295,54 @@ Item {
                     }
                     // Picks the mask: its outline and handles show in the
                     // Program Monitor; click again to let it go.
-                    if (header.picked) {
-                        Ui.maskClip = 0
-                        Ui.maskEffect = -1
-                    } else {
-                        Ui.maskClip = propertyRow.clipId
-                        Ui.maskEffect = propertyRow.effectIndex
+                    if (header.picked)
+                        Ui.pickMask(0, -1)
+                    else
+                        Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex, header.slot)
+                }
+                onDoubleClicked: (event) => {
+                    if (event.x >= 20)
+                        controls.renameMaskAt(propertyRow.clipId, propertyRow.effectIndex, parent.slot)
+                }
+            }
+            // Inverted, as the switch on Premiere's mask heading.
+            IconButton {
+                objectName: "maskInvertToggle"
+                anchors.right: parent.right
+                anchors.rightMargin: 2
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18; height: 18
+                icon: "invert"
+                iconSize: 12
+                checked: maskHeading.inverted
+                tip: maskHeading.inverted ? qsTr("Inverted: the mask keeps what's outside it") : qsTr("Invert the mask")
+                onClicked: timeline.setParam(propertyRow.clipId, propertyRow.effectIndex, Ui.maskKey(maskHeading.slot, "Invert"),
+                                             maskHeading.inverted ? 0 : 1, program.position)
+            }
+            Loader {
+                active: maskHeading.renaming
+                x: 20
+                width: parent.width - 44
+                height: parent.height
+                sourceComponent: TextField {
+                    objectName: "maskRenameField"
+                    text: propertyRow.row.label || ""
+                    font.family: Style.font
+                    font.pixelSize: Style.body
+                    color: Style.strong
+                    padding: 2
+                    selectByMouse: true
+                    background: Rectangle { color: Style.field; border.color: Style.accent; radius: 3 }
+                    Component.onCompleted: { forceActiveFocus(); selectAll() }
+                    function finish(save) {
+                        if (save)
+                            timeline.renameMask(propertyRow.clipId, propertyRow.effectIndex, maskHeading.slot, text)
+                        controls.renameMaskClip = 0
+                        controls.renameMaskSlot = 0
                     }
+                    onAccepted: finish(true)
+                    onActiveFocusChanged: if (!activeFocus && maskHeading.renaming) finish(true)
+                    Keys.onEscapePressed: finish(false)
                 }
             }
         }
@@ -2246,40 +2387,57 @@ Item {
                     objectName: "maskEllipse"
                     icon: "ellipse"
                     iconSize: 14
-                    checked: !!propertyRow.row.param && propertyRow.row.param.value === 1
                     tip: qsTr("Create ellipse mask")
-                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); timeline.setMaskShape(propertyRow.clipId, program.position, 1, propertyRow.effectIndex) }
+                    onClicked: controls.addMask(propertyRow.clipId, propertyRow.effectIndex, 1)
                 }
                 IconButton {
                     objectName: "maskRectangle"
                     icon: "rectangle"
                     iconSize: 14
-                    checked: !!propertyRow.row.param && propertyRow.row.param.value === 2
                     tip: qsTr("Create rectangle mask")
-                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); timeline.setMaskShape(propertyRow.clipId, program.position, 2, propertyRow.effectIndex) }
+                    onClicked: controls.addMask(propertyRow.clipId, propertyRow.effectIndex, 2)
                 }
                 IconButton {
                     objectName: "maskPolygon"
                     icon: "polygon"
                     iconSize: 14
-                    checked: !!propertyRow.row.param && propertyRow.row.param.value === 3
                     tip: qsTr("Create 4-point polygon mask (drag its points in the Program Monitor)")
-                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); timeline.setMaskShape(propertyRow.clipId, program.position, 3, propertyRow.effectIndex) }
+                    onClicked: controls.addMask(propertyRow.clipId, propertyRow.effectIndex, 3)
                 }
                 IconButton {
                     objectName: "maskPen"
                     icon: "pen"
                     iconSize: 14
-                    checked: (Ui.maskDrawClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex) || (!!propertyRow.row.param && propertyRow.row.param.value === 4)
+                    checked: Ui.maskDrawClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex
                     tip: qsTr("Free draw Bezier: click points in the Program Monitor, then click the first one to close")
-                    onClicked: { Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex); Ui.maskDrawClip = Ui.maskDrawClip === propertyRow.clipId ? 0 : propertyRow.clipId }
+                    onClicked: {
+                        if (Ui.maskDrawClip === propertyRow.clipId) {
+                            Ui.maskDrawClip = 0
+                            return
+                        }
+                        // The path goes into a new mask.
+                        const slot = Ui.freeMaskSlot(timeline.masksOf(propertyRow.clipId, propertyRow.effectIndex))
+                        if (slot === 0) {
+                            Ui.toast(qsTr("This effect has %1 masks already.").arg(Ui.maxMasks))
+                            return
+                        }
+                        Ui.pickMask(propertyRow.clipId, propertyRow.effectIndex, slot)
+                        Ui.maskDrawClip = propertyRow.clipId
+                    }
                 }
                 IconButton {
-                    visible: !!propertyRow.row.param && propertyRow.row.param.value > 0
+                    objectName: "maskRemove"
+                    readonly property var used: propertyRow.row.kind === "maskTools"
+                                                ? (timeline.historyIndex, timeline.masksOf(propertyRow.clipId, propertyRow.effectIndex)) : []
+                    visible: used.length > 0
                     icon: "trash"
                     iconSize: 12
                     tip: qsTr("Remove mask")
-                    onClicked: timeline.setMaskShape(propertyRow.clipId, program.position, 0, propertyRow.effectIndex)
+                    // The picked mask, else the last one.
+                    onClicked: {
+                        const picked = Ui.maskClip === propertyRow.clipId && Ui.maskEffect === propertyRow.effectIndex && used.indexOf(Ui.maskSlot) >= 0
+                        controls.deleteMask(propertyRow.clipId, propertyRow.effectIndex, picked ? Ui.maskSlot : used[used.length - 1])
+                    }
                 }
             }
             // Mask Path: track the mask back or forward a frame, or on to the
@@ -2290,22 +2448,22 @@ Item {
                 IconButton {
                     icon: "stepBack"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask backward one frame")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, false, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, false, prefs.maskTrackMethod || 0, propertyRow.effectIndex, propertyRow.row.slot || 1)
                 }
                 IconButton {
                     icon: "playBack"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask backward")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, true, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, -1, true, prefs.maskTrackMethod || 0, propertyRow.effectIndex, propertyRow.row.slot || 1)
                 }
                 IconButton {
                     icon: "play"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask forward")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, true, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, true, prefs.maskTrackMethod || 0, propertyRow.effectIndex, propertyRow.row.slot || 1)
                 }
                 IconButton {
                     icon: "stepForward"; iconSize: 12; enabled: !timeline.maskTracking
                     tip: qsTr("Track selected mask forward one frame")
-                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, false, prefs.maskTrackMethod || 0, propertyRow.effectIndex)
+                    onClicked: timeline.trackMask(propertyRow.clipId, program.position, 1, false, prefs.maskTrackMethod || 0, propertyRow.effectIndex, propertyRow.row.slot || 1)
                 }
                 IconButton {
                     visible: timeline.maskTracking
