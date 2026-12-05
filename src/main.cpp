@@ -16,6 +16,7 @@
 #include "bgremove.h"
 #include "imageedit.h"
 #include "formattemplates.h"
+#include "watchfolders.h"
 #include "colorlut.h"
 #include "ingest.h"
 #include "mediameta.h"
@@ -836,6 +837,8 @@ int main(int argc, char *argv[])
     context->setContextProperty("program", &program);
     context->setContextProperty("source", &source);
     context->setContextProperty("exporter", &exporter);
+    WatchFolders watchFolders(&exporter);
+    context->setContextProperty("watchFolders", &watchFolders);
     context->setContextProperty("sequencePresets", &sequencePresets);
     context->setContextProperty("picker", picker);
     context->setContextProperty("session", &session);

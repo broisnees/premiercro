@@ -1,0 +1,38 @@
+[
+ {
+  "run": "file.watchFolders"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "check": "watchFoldersDialog.visible && watchFolders.folders.length === 0",
+  "note": "File > Export > Watch Folders opens, empty"
+ },
+ {
+  "check": "watchFolders.add(project.path.replace('/ui.a1edit', ''), 'h264', exportDialog.settings(), 'H.264 test')",
+  "note": "a folder is added with a preset"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "check": "(function f(o) { if (!o) return null; if (o.objectName === 'watchFolderList') return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(watchFoldersDialog.contentItem).count === 1",
+  "note": "and listed with its preset and Output folder"
+ },
+ {
+  "check": "watchFolders.folders[0].output.endsWith('/Output') && watchFolders.folders[0].presetName === 'H.264 test'",
+  "note": ""
+ },
+ {
+  "check": "watchFolders.setEnabled(watchFolders.folders[0].folder, false) && !watchFolders.folders[0].enabled",
+  "note": "can be paused"
+ },
+ {
+  "check": "watchFolders.remove(watchFolders.folders[0].folder) && watchFolders.folders.length === 0",
+  "note": "and removed"
+ },
+ {
+  "key": "Escape"
+ }
+]

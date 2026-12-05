@@ -456,6 +456,7 @@ PDialog {
                 spacing: 6
                 PButton { text: qsTr("Start Queue"); enabled: exporter.queue.some(j => j.status === "waiting"); onClicked: exporter.startQueue() }
                 PButton { text: qsTr("Clear Finished"); enabled: exporter.queue.some(j => j.status === "done" || j.status === "failed"); onClicked: exporter.clearFinished() }
+                PButton { text: qsTr("Watch Folders…"); onClicked: watchFoldersDialog.openNow() }
             }
         }
 

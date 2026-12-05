@@ -1542,6 +1542,7 @@ ApplicationWindow {
               run: () => win.saveFile("aaf", qsTr("Export AAF"), timeline.activeName + ".aaf", qsTr("Advanced Authoring Format"), ["*.aaf"]) },
             { id: "file.quickExport", label: qsTr("Quick Export…"), category: qsTr("File"), keys: [], enabled: () => timeline.duration > 0,
               run: () => quickExportDialog.openNow() },
+            { id: "file.watchFolders", label: qsTr("Watch Folders…"), category: qsTr("File"), keys: [], run: () => watchFoldersDialog.openNow() },
             { id: "file.importEdlXml", label: qsTr("Import EDL, XML or AAF…"), category: qsTr("File"), keys: [],
               run: () => win.chooseFile(false, qsTr("Import EDL, Final Cut Pro XML or AAF"), "", qsTr("EDL, XML and AAF"), ["*.edl", "*.EDL", "*.xml", "*.XML", "*.aaf", "*.AAF"],
                                         (path) => win.importSequenceList(path)) },
@@ -1995,6 +1996,7 @@ ApplicationWindow {
                 Cmd { command: "file.export" }
                 Cmd { command: "file.sendToEncoder" }
                 Cmd { command: "file.quickExport" }
+                Cmd { command: "file.watchFolders" }
                 Cmd { command: "file.exportFrame" }
                 PMenuSeparator {}
                 Cmd { command: "captions.export"; text: qsTr("Captions…") }
@@ -3147,6 +3149,7 @@ ApplicationWindow {
     ExportDialog { id: exportDialog }
     ExportFrameDialog { id: exportFrameDialog }
     QuickExportDialog { id: quickExportDialog }
+    WatchFoldersDialog { id: watchFoldersDialog; objectName: "watchFoldersDialog" }
     PreferencesDialog { id: preferencesDialog }
     ProjectSettingsDialog { id: projectSettingsDialog }
     MixerTracksDialog { id: mixerTracksDialog; objectName: "mixerTracksDialog" }

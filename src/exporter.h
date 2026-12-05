@@ -200,6 +200,10 @@ public:
     Q_INVOKABLE void enqueue(const QString &path, const QString &presetId, bool useInOut, const QVariantMap &settings,
                              const QString &name);
     Q_INVOKABLE void startQueue();
+    // A queued export of a scene made elsewhere (Watch Folders): its frames
+    // [from, to), not the open sequence.
+    void enqueueScene(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
+                      const QVariantMap &settings, const QString &name);
     // Holds queued exports between frames (playback is running).
     void setQueuePaused(bool paused) { m_queuePaused = paused; }
     Q_INVOKABLE void removeFromQueue(int index);

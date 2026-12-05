@@ -91,6 +91,7 @@
 #include "transcriber.h"
 #include "agentjobs.h"
 #include "formattemplates.h"
+#include "watchfolders.h"
 #include "captionanim.h"
 #include "commandregistry.h"
 #include "silence.h"
@@ -11088,6 +11089,86 @@ private slots:
             timings << QString("%1 %2 4000k: %3 kbps").arg(preset, mode).arg(qRound(kbps));
         }
         qInfo("modern codecs, 2 s 1080p30: %s", qPrintable(timings.join("; ")));
+    }
+
+    // Watch folders: a file copied in is encoded once it stops growing,
+    // once, into Output; files there before don't count; it survives a restart.
+    void watchFolders()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QTemporaryDir home;
+        qputenv("A1EDIT_HOME", home.path().toUtf8());
+        const auto unset = qScopeGuard([] { qunsetenv("A1EDIT_HOME"); });
+        QTemporaryDir root;
+        const QString folder = root.filePath("in");
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(QFile::copy(m_colors, folder + "/old.mp4"));
+        QCOMPARE(WatchFolders::outputPath(folder + "/a.mov", root.path(), "mp4"), root.filePath("a.mp4"));
+        QVERIFY(WatchFolders::isMedia("x.MXF") && !WatchFolders::isMedia(".hidden.mp4") && !WatchFolders::isMedia("notes.txt"));
+
+        Exporter exporter;
+        {
+            WatchFolders watch(&exporter);
+            QSignalSpy done(&watch, &WatchFolders::encoded);
+            QVERIFY(watch.add(folder, "h264", {{"width", 320}, {"height", 240}}, "Small H.264"));
+            QVERIFY(!watch.add(folder, "h264", {}));               // watched already
+            QVERIFY(!watch.add(root.filePath("missing"), "h264", {}));
+            QVERIFY(!watch.add(root.path(), "h264", {}, {}, root.path())); // output inside itself
+            QCOMPARE(watch.folders().size(), 1);
+            QCOMPARE(watch.folders().first().toMap().value("output").toString(), folder + "/Output");
+
+            // A copy in two halves, a second apart: nothing until it's whole.
+            QFile source(m_colors);
+            QVERIFY(source.open(QIODevice::ReadOnly));
+            const QByteArray bytes = source.readAll();
+            QFile copy(folder + "/new.mp4");
+            QVERIFY(copy.open(QIODevice::WriteOnly));
+            copy.write(bytes.left(bytes.size() / 2));
+            copy.flush();
+            QTest::qWait(1500);
+            QCOMPARE(exporter.queue().size(), 0);
+            copy.write(bytes.mid(bytes.size() / 2));
+            copy.close();
+            QElapsedTimer timer;
+            timer.start();
+            QVERIFY(done.wait(30000));
+            const qint64 ms = timer.elapsed();
+            QCOMPARE(done.first().at(0).toString(), folder + "/new.mp4");
+            QVERIFY2(done.first().at(2).toBool(), qPrintable(done.first().at(3).toString()));
+            const QString out = done.first().at(1).toString();
+            QCOMPARE(out, folder + "/Output/new.mp4");
+            const MediaInfo made = MediaInfo::probe(out);
+            QVERIFY(made.valid && made.width == 320 && made.height == 240);
+            QCOMPARE(exporter.queue().size(), 1); // old.mp4 wasn't encoded
+            QCOMPARE(watch.recent().first().toMap().value("status").toString(), QString("done"));
+            QCOMPARE(watch.pending(), 0);
+            qInfo("watch folder: new file to encoded in %lld ms (2 s settle included)", ms);
+
+            // Not again when the folder changes for another reason.
+            QFile(folder + "/notes.txt").open(QIODevice::WriteOnly);
+            QTest::qWait(2500);
+            QCOMPARE(exporter.queue().size(), 1);
+            // Encode Existing takes the old file.
+            QCOMPARE(watch.encodeExisting(folder), 1);
+            QVERIFY(done.wait(30000));
+            QCOMPARE(done.last().at(1).toString(), folder + "/Output/old.mp4");
+        }
+        // A restart: the folder is still watched, nothing is encoded twice,
+        // and a file that came while it was closed is.
+        QVERIFY(QFile::copy(m_colors, folder + "/while-closed.mp4"));
+        {
+            WatchFolders watch(&exporter);
+            QCOMPARE(watch.folders().size(), 1);
+            QSignalSpy done(&watch, &WatchFolders::encoded);
+            QVERIFY(done.wait(30000));
+            QCOMPARE(done.first().at(0).toString(), folder + "/while-closed.mp4");
+            QTest::qWait(2500);
+            QCOMPARE(done.size(), 1);
+            QVERIFY(watch.setEnabled(folder, false));
+            QVERIFY(watch.remove(folder));
+            QCOMPARE(watch.folders().size(), 0);
+        }
     }
 
     void exportP2Card()

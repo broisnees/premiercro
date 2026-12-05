@@ -2748,6 +2748,23 @@ void Exporter::enqueue(const QString &path, const QString &presetId, bool useInO
     emit queueChanged();
 }
 
+void Exporter::enqueueScene(const SequenceSet &scene, qint64 from, qint64 to, const QString &path, const QString &presetId,
+                            const QVariantMap &settings, const QString &name)
+{
+    Job job;
+    job.scene = scene;
+    job.from = from;
+    job.to = to;
+    job.path = path;
+    job.presetId = presetId;
+    job.name = name.isEmpty() ? QFileInfo(path).fileName() : name;
+    job.settings = Settings::fromMap(settings);
+    job.options = m_options;
+    job.preferGpu = m_preferGpu;
+    m_queue.append(job);
+    emit queueChanged();
+}
+
 void Exporter::startQueue()
 {
     m_queueRunning = true;
