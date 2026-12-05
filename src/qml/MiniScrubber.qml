@@ -11,6 +11,8 @@ Item {
     property real inPoint: -1
     property real outPoint: -1
     property var markers: []
+    // Double-click opens a sequence marker's dialog (not the Source's).
+    property bool editMarkers: true
     property var notes: [] // review notes
     // Time Ruler Numbers (the monitor's wrench): timecodes above the ticks.
     property bool showNumbers: false
@@ -159,7 +161,7 @@ Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: { if (bar.player) bar.player.seek(modelData.frame); bar.scrubbed() }
-                    onDoubleClicked: Ui.editMarker(modelData.frame)
+                    onDoubleClicked: if (bar.editMarkers) Ui.editMarker(modelData.frame)
                     Loader {
                         active: parent.containsMouse
                         sourceComponent: PTip {

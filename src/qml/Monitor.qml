@@ -2670,7 +2670,9 @@ Item {
             player: monitor.player
             inPoint: monitor.markIn
             outPoint: monitor.markOut
-            markers: monitor.isSource || prefs["monitorShowMarkers_" + monitor.role] === false ? [] : timeline.markers
+            // The Source's markers are the media's own (session.sourceMarkers).
+            markers: prefs["monitorShowMarkers_" + monitor.role] === false ? [] : monitor.isSource ? session.sourceMarkers : timeline.markers
+            editMarkers: !monitor.isSource
             notes: monitor.isSource ? [] : reviewNotes.current
             showNumbers: prefs["monitorRulerNumbers_" + monitor.role] === true
             // Marks dragged on the ruler: the sequence's as one undo step.

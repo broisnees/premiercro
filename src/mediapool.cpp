@@ -210,6 +210,7 @@ void MediaPool::clear()
     for (auto it = m_inputLuts.begin(); it != m_inputLuts.end(); ++it)
         colorpipe::setInputLut(it.key(), {});
     m_inputLuts.clear();
+    m_markers.clear();
     m_audioFormats.clear();
     m_masterSpeeds.clear();
     m_offlineFiles.clear();
@@ -737,6 +738,51 @@ void MediaPool::setMasterSpeed(const QStringList &paths, double speed, bool reve
     }
 }
 
+bool MediaPool::addMarker(const QString &path, qint64 us)
+{
+    if (path.isEmpty() || us < 0)
+        return false;
+    QVariantList &list = m_markers[path];
+    for (const QVariant &v : std::as_const(list))
+        if (v.toMap().value("us").toLongLong() == us)
+            return false;
+    list.append(QVariantMap{{"us", us}, {"name", QString()}, {"comment", QString()}, {"color", 0}});
+    std::sort(list.begin(), list.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value("us").toLongLong() < b.toMap().value("us").toLongLong();
+    });
+    ++m_markersRevision;
+    emit markersChanged();
+    emit edited();
+    return true;
+}
+
+bool MediaPool::removeMarker(const QString &path, qint64 us)
+{
+    auto it = m_markers.find(path);
+    if (it == m_markers.end())
+        return false;
+    const qsizetype before = it->size();
+    it->removeIf([us](const QVariant &v) { return v.toMap().value("us").toLongLong() == us; });
+    if (it->size() == before)
+        return false;
+    if (it->isEmpty())
+        m_markers.erase(it);
+    ++m_markersRevision;
+    emit markersChanged();
+    emit edited();
+    return true;
+}
+
+bool MediaPool::clearMarkers(const QString &path)
+{
+    if (!m_markers.remove(path))
+        return false;
+    ++m_markersRevision;
+    emit markersChanged();
+    emit edited();
+    return true;
+}
+
 void MediaPool::setInputLut(const QStringList &paths, const QString &lut)
 {
     bool changed = false;
@@ -1112,6 +1158,9 @@ QJsonObject MediaPool::organization() const
     QJsonObject inputLuts;
     for (auto it = m_inputLuts.begin(); it != m_inputLuts.end(); ++it)
         inputLuts.insert(it.key(), it.value());
+    QJsonObject markers;
+    for (auto it = m_markers.begin(); it != m_markers.end(); ++it)
+        markers.insert(it.key(), QJsonArray::fromVariantList(it.value()));
     QJsonObject masterSpeeds;
     for (auto it = m_masterSpeeds.begin(); it != m_masterSpeeds.end(); ++it)
         masterSpeeds.insert(it.key(), QJsonArray{it->first, it->second});
@@ -1135,7 +1184,7 @@ QJsonObject MediaPool::organization() const
             layered.insert(it.key(), it.value());
         return layered;
     };
-    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides}, {"audioFormat", audioFormats}, {"masterSpeed", masterSpeeds}, {"inputLut", inputLuts},
+    return QJsonObject{{"bins", binArray}, {"placement", placement}, {"labels", labels}, {"hidden", hidden}, {"colorOverride", colorOverrides}, {"audioFormat", audioFormats}, {"masterSpeed", masterSpeeds}, {"inputLut", inputLuts}, {"mediaMarkers", markers},
                        {"subclips", subclipArray}, {"offline", offline}, {"interpret", interpret},
                        {"pixelAspect", aspects}, {"fieldOrder", fields}, {"alphaMode", alphas},
                        {"freeform", QJsonObject{{"positions", positions}, {"tileSize", m_freeformTileSize}}},
@@ -1214,6 +1263,13 @@ void MediaPool::setOrganization(const QJsonObject &json)
             m_inputLuts.insert(it.key(), it.value().toString());
             colorpipe::setInputLut(it.key(), it.value().toString());
         }
+    m_markers.clear();
+    const QJsonObject markers = json.value("mediaMarkers").toObject();
+    for (auto it = markers.begin(); it != markers.end(); ++it)
+        if (const QVariantList list = it.value().toArray().toVariantList(); !list.isEmpty())
+            m_markers.insert(it.key(), list);
+    ++m_markersRevision;
+    emit markersChanged();
     m_masterSpeeds.clear();
     const QJsonObject masterSpeeds = json.value("masterSpeed").toObject();
     for (auto it = masterSpeeds.begin(); it != masterSpeeds.end(); ++it) {
@@ -1317,7 +1373,7 @@ QJsonObject MediaPool::remapOrganization(const QJsonObject &json, const QHash<QS
     for (auto it = old.begin(); it != old.end(); ++it)
         interpret.insert(paths.value(it.key(), it.key()), it.value());
     result.insert("interpret", interpret);
-    for (const char *section : {"pixelAspect", "fieldOrder", "alphaMode", "offlineFiles", "imageEdits"}) {
+    for (const char *section : {"pixelAspect", "fieldOrder", "alphaMode", "offlineFiles", "imageEdits", "mediaMarkers"}) {
         QJsonObject remapped;
         const QJsonObject object = json.value(section).toObject();
         for (auto it = object.begin(); it != object.end(); ++it)

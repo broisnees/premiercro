@@ -1006,6 +1006,8 @@ bool TimelineState::setWorkArea(qint64 in, qint64 out)
     return true;
 }
 
+std::function<QVariantList(const QString &path)> TimelineState::mediaMarkers;
+
 QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs, qint64 at, int videoTrack,
                                 int audioTrack, bool insert, bool wantVideo, bool wantAudio, double stillSeconds)
 {
@@ -1067,6 +1069,18 @@ QList<int> TimelineState::place(const MediaInfo &info, qint64 inUs, qint64 outUs
         clip.sourceChannels = isVideo ? 0 : qMax(0, info.channels);
         clip.link = link;
         addDefaultEffects(clip);
+        // The media's own markers come along as clip markers.
+        if (!sequence && mediaMarkers)
+            for (const QVariant &v : mediaMarkers(info.path)) {
+                const QVariantMap m = v.toMap();
+                Marker marker;
+                marker.frame = std::llround(usToFramesF(m.value("us").toDouble()));
+                marker.name = m.value("name").toString();
+                marker.comment = m.value("comment").toString();
+                marker.color = m.value("color").toInt();
+                if (std::none_of(clip.markers.begin(), clip.markers.end(), [&](const Marker &o) { return o.frame == marker.frame; }))
+                    clip.markers.append(marker);
+            }
         clips.append(clip);
         ids.append(clip.id);
     };

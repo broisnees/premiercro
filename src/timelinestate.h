@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <limits>
 
 #include "effects.h"
@@ -331,6 +333,10 @@ struct TimelineState {
     // every clip of that media gets ahead of its own (kept the same in every
     // sequence of a project). A clip with masterOff set goes without.
     QHash<QString, QVector<Effect>> masterEffects;
+    // The markers on a media file (the Source Monitor's: {us, name,
+    // comment, color}), which a clip placed from it takes as its clip
+    // markers. Set by the app (MediaPool); empty in tests.
+    static std::function<QVariantList(const QString &path)> mediaMarkers;
     // `stored` with its media's master effects after its fixed ones, in
     // `scratch`; `stored` itself when there are none.
     const Clip &withMasterEffects(const Clip &stored, Clip &scratch) const;

@@ -12222,6 +12222,41 @@ private slots:
         QVERIFY(changed >= 6);
     }
 
+    void mediaMarkersKeep()
+    {
+        // The Source Monitor's markers live on the media: saved with the
+        // pool's organization, moved with a relink, and taken by a clip
+        // placed from it.
+        MediaPool pool;
+        QVERIFY(pool.addMarker("/clips/a.mov", 1000000));
+        QVERIFY(pool.addMarker("/clips/a.mov", 500000));
+        QVERIFY(!pool.addMarker("/clips/a.mov", 500000));
+        QCOMPARE(pool.markers("/clips/a.mov").first().toMap().value("us").toLongLong(), qint64(500000));
+        const QJsonObject saved = pool.organization();
+        MediaPool other;
+        other.setOrganization(saved);
+        QCOMPARE(other.markers("/clips/a.mov").size(), 2);
+        const QJsonObject moved = MediaPool::remapOrganization(saved, {{"/clips/a.mov", "/new/a.mov"}});
+        QCOMPARE(moved.value("mediaMarkers").toObject().value("/new/a.mov").toArray().size(), 2);
+        QVERIFY(other.removeMarker("/clips/a.mov", 500000));
+        QCOMPARE(other.markers("/clips/a.mov").size(), 1);
+        TimelineState::mediaMarkers = [&](const QString &path) { return pool.markers(path); };
+        auto unhook = qScopeGuard([] { TimelineState::mediaMarkers = {}; });
+        TimelineState state = TimelineState::makeDefault();
+        MediaInfo info;
+        info.valid = true;
+        info.hasVideo = true;
+        info.path = "/clips/a.mov";
+        info.durationUs = 10000000;
+        info.width = 1920;
+        info.height = 1080;
+        const QList<int> ids = state.place(info, -1, -1, 0, 0, 3, false, true, false);
+        QCOMPARE(ids.size(), 1);
+        const Clip *clip = state.find(ids.first());
+        QCOMPARE(clip->markers.size(), 2);
+        QCOMPARE(clip->markers[0].frame, qint64(std::llround(state.usToFramesF(500000))));
+    }
+
     void severalMasksAddUp()
     {
         // Mask (2) on the same effect: read with the first, and the

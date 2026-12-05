@@ -1180,6 +1180,11 @@ ApplicationWindow {
             { id: "markers.clearOut", label: qsTr("Clear Out"), category: qsTr("Markers"), keys: ["Ctrl+Shift+O"], run: () => Ui.activeMonitor === "source" ? session.clearSourceMarks() : timeline.setOutPoint(-1) },
             { id: "markers.clearInOut", label: qsTr("Clear In and Out"), category: qsTr("Markers"), keys: ["Ctrl+Shift+X"], run: () => Ui.activeMonitor === "source" ? session.clearSourceMarks() : timeline.clearInOut() },
             { id: "markers.add", label: qsTr("Add Marker"), category: qsTr("Markers"), keys: ["M"], run: () => {
+                // In the Source Monitor, a marker on the clip's media.
+                if (Ui.activePanel === "source") {
+                    session.addSourceMarker()
+                    return
+                }
                 // M on an existing marker opens it, as pressing M twice does in Premiere.
                 if (timeline.markerIndexAt(program.position) >= 0) Ui.editMarker(program.position)
                 else timeline.addMarker(program.position)
