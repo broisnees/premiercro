@@ -434,4 +434,31 @@ CaptionStyle preset(const QString &name)
     return s;
 }
 
+int install(TimelineState &state, const QVector<Caption> &made, CaptionStyle style, const QString &name)
+{
+    state.ensureCaptionTrack();
+    const int track = state.activeCaptionTrack;
+    int styleId = 0;
+    for (const CaptionStyle &s : state.captionStyles)
+        styleId = std::max(styleId, s.id);
+    style.id = styleId + 1;
+    style.name = name;
+    state.captionStyles.append(style);
+    state.captionTracks[track].style = style.id;
+    state.captions.erase(std::remove_if(state.captions.begin(), state.captions.end(), [&](const Caption &c) { return c.track == track; }),
+                         state.captions.end());
+    int count = 0;
+    for (const Caption &c : made) {
+        const int id = state.addCaption(c.start, c.duration, c.text);
+        for (Caption &added : state.captions)
+            if (added.id == id) {
+                added.words = c.words;
+                added.track = track;
+            }
+        ++count;
+    }
+    state.showCaptions = true;
+    return count;
+}
+
 } // namespace captionanim

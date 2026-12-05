@@ -15,6 +15,7 @@
 #include "fx_reframe.h"
 #include "bgremove.h"
 #include "imageedit.h"
+#include "formattemplates.h"
 #include "colorlut.h"
 #include "ingest.h"
 #include "mediameta.h"
@@ -868,6 +869,8 @@ int main(int argc, char *argv[])
     context->setContextProperty("screenTools", &screenTools);
     context->setContextProperty("screenRecorder", &screenRecorder);
     context->setContextProperty("matteTool", &matteTool);
+    formats::FormatTemplates formatTemplates(&timeline, &transcriptTools);
+    context->setContextProperty("formatTemplates", &formatTemplates);
     context->setContextProperty("imageEditor", &imageEditor);
     context->setContextProperty("platformName", QGuiApplication::platformName());
     context->setContextProperty("softwareInterface", interfacebackend::software());

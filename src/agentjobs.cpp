@@ -2,6 +2,7 @@
 
 #include "bgremove.h"
 #include "exporter.h"
+#include "formattemplates.h"
 #include "motiontools.h"
 #include "screentools.h"
 #include "silence.h"
@@ -187,6 +188,7 @@ void builtIns()
             return false;
         }
         QString preset = args.value("preset").toString();
+        const QVariantMap overrides = formats::exportDefaults(context.timeline->state(), &preset);
         if (preset.isEmpty() && !Exporter::availablePresets().isEmpty())
             preset = Exporter::availablePresets().first().id;
         qint64 from = 0, to = 0;
@@ -197,7 +199,7 @@ void builtIns()
             const bool ok = Exporter::run(scene, from, to, output, preset, [&](double p) {
                 progress = p;
                 return !cancel.load();
-            }, err, true, {}, &renderer);
+            }, err, true, {}, &renderer, Exporter::Settings::fromMap(overrides));
             if (!ok && err->isEmpty())
                 *err = "the export stopped";
             return QJsonObject{{"output", output}, {"preset", preset}, {"renderer", renderer}};

@@ -1,0 +1,23 @@
+[
+ { "check": "commands.enabled('template.short') && commands.enabled('template.newPodcastClip')", "note": "Sequence > Format Template and File > New Sequence from Template" },
+ { "eval": "Ui.run('template.short')" },
+ { "wait": 300 },
+ { "check": "timeline.frameWidth === 1080 && timeline.frameHeight === 1920 && formatTemplates.active().id === 'short'", "note": "Short turns the sequence portrait" },
+ { "check": "prefs.screenSafeZone === 'shorts'", "note": "and shows the Shorts safe zone" },
+ { "check": "(() => { const c = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 10)).find(i => i > 0); return !c || timeline.clip(c).effects.some(e => e.type === 'autoReframe') })()", "note": "clips get Auto Reframe" },
+ { "run": "file.export" },
+ { "wait": 300 },
+ { "check": "exportDialog.presetName === 'Short 1080x1920' && exportDialog.settings().height === 1920 && exportDialog.settings().loudnessTarget === -14", "note": "Export opens on the template's preset" },
+ { "key": "Escape" },
+ { "wait": 200 },
+ { "run": "file.quickExport" },
+ { "wait": 300 },
+ { "check": "quickExportDialog.preset.name === 'Short 1080x1920'", "note": "so does Quick Export" },
+ { "key": "Escape" },
+ { "wait": 200 },
+ { "eval": "Ui.run('template.newYoutubeTutorial')" },
+ { "wait": 300 },
+ { "check": "timeline.frameWidth === 1920 && timeline.frameHeight === 1080 && timeline.activeName.indexOf('YouTube Tutorial') > 0", "note": "New Sequence from Template makes a copy" },
+ { "eval": "timeline.undo()" },
+ { "check": "formatTemplates.active().id !== 'youtubeTutorial'", "note": "one undo step" }
+]

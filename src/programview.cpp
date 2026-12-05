@@ -503,6 +503,11 @@ void ProgramView::setPlayer(Player *player)
             refresh();
             flattenLater();
         });
+        connect(m_player, &Player::compareChanged, this, [this] {
+            m_frame = m_player->frame();
+            refresh();
+            flattenLater();
+        });
         connect(m_player, &Player::durationChanged, this, [this] {
             emit frameRectChanged();
             refresh();

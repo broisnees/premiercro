@@ -115,4 +115,9 @@ Tracking: `job_start {"kind": "track", "args": {"clip": 12, "target": 15,
 moves clip 15 with it; `{"clip": 12, "face": true}` blurs the main face.
 `job_cancel` stops any of them.
 
+Format templates: `sequence_applyTemplate {"template": "short"}` (or
+youtubeTutorial, podcastClip; `"newSequence": true` for a copy) sets the frame,
+lays the clips out, styles and builds captions from the transcript, and makes
+`export_run` default to the template's preset.
+
 Export: `export_presets`, then `export_run {"output": "/tmp/out.mp4", "preset": "h264"}`.

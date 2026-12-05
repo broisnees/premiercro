@@ -1,0 +1,20 @@
+[
+ { "eval": "program.seek(30)" },
+ { "eval": "(() => { const c = timeline.tracks.filter(t => t.video).map(t => timeline.clipAt(t.index, 30)).find(i => i > 0); timeline.addEffect([c], 'invert'); timeline.select(c, false) })()" },
+ { "wait": 400 },
+ { "run": "view.beforeAfter" },
+ { "wait": 800 },
+ { "check": "program.compare && program.compareSplit === 0.5", "note": "View > Before/After Split turns it on, the line in the middle" },
+ { "check": "(function f(o) { if (!o) return null; if (o.objectName === 'compareHandle' && o.visible) return o; for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(win.contentItem) !== null", "note": "the monitor shows the line's handle" },
+ { "check": "(function f(o) { if (!o) return false; if (o.objectName === 'compareBefore' && o.visible && o.text.indexOf('All Effects') > 0) return true; return Array.from(o.children || []).some(f) })(win.contentItem)", "note": "labelled Before (all effects off) and After" },
+ { "drag": "(function f(o) { if (!o) return null; if (o.objectName === 'compareHandle' && o.visible) { const p = o.mapToItem(null, o.width / 2, o.height / 2); return [p.x, p.y, p.x - 120, p.y] } for (const c of Array.from(o.children || [])) { const r = f(c); if (r) return r } return null })(win.contentItem)" },
+ { "wait": 300 },
+ { "check": "program.compareSplit < 0.45 && program.compareSplit > 0.05", "note": "dragging the handle moves the line" },
+ { "eval": "Ui.run('view.beforeAfter')" },
+ { "wait": 300 },
+ { "check": "!program.compare", "note": "and the command turns it off" },
+ { "eval": "(() => { const c = timeline.selection[0]; const fx = timeline.clip(c).effects.find(e => e.type === 'invert'); program.compareEffect = { clip: c, index: fx.index, name: fx.name }; program.compare = true })()" },
+ { "wait": 600 },
+ { "check": "(function f(o) { if (!o) return false; if (o.objectName === 'compareBefore' && o.visible && o.text.indexOf('Invert') >= 0) return true; return Array.from(o.children || []).some(f) })(win.contentItem)", "note": "one effect compared: its name on the Before side" },
+ { "eval": "program.compare = false" }
+]

@@ -53,6 +53,11 @@ QVector<Caption> build(const QVariantList &words, const Rules &rules, double fps
 QStringList presetNames();
 CaptionStyle preset(const QString &name);
 
+// Replaces the active caption track's captions with `made` in a new
+// caption style named `name` (the track takes it) and shows captions;
+// returns how many.
+int install(TimelineState &state, const QVector<Caption> &made, CaptionStyle style, const QString &name);
+
 // Whether a word is emphasized by the style, and its emoji if any.
 bool emphasized(const CaptionStyle &style, const QString &word, bool longestInCaption, QString *emoji = nullptr);
 

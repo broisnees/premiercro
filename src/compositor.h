@@ -163,6 +163,9 @@ struct FrameLayers {
     // Composite in Linear Color: the layers mix in linear light (the GPU
     // renderer; the software one mixes as they are).
     bool linear = false;
+    // Before/After compare (Player): the same frame with the compared
+    // effects off, set only while the monitor compares.
+    std::shared_ptr<FrameLayers> before;
 };
 
 struct RenderOptions {

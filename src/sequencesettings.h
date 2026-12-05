@@ -45,6 +45,9 @@ struct SequenceSettings {
     double shutterPhase = -90;
     int blurSamples = 16;
     int blurSampleLimit = 128;
+    // The format template the sequence was set up with (formattemplates.h),
+    // "" for none: the Export dialog starts from its preset.
+    QString formatTemplate;
 
     QJsonObject toJson() const;
     static SequenceSettings fromJson(const QJsonObject &json);

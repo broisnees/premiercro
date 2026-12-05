@@ -39,7 +39,8 @@ QVariantMap SequenceSettings::toMap() const
             {"audioChannels", audioChannels},   {"vrProjection", vrProjection}, {"vrLayout", vrLayout},
             {"vrHorizontal", vrHorizontal},     {"vrVertical", vrVertical},
             {"shutterAngle", shutterAngle},     {"shutterPhase", shutterPhase},
-            {"blurSamples", blurSamples},       {"blurSampleLimit", blurSampleLimit}};
+            {"blurSamples", blurSamples},       {"blurSampleLimit", blurSampleLimit},
+            {"formatTemplate", formatTemplate}};
 }
 
 SequenceSettings SequenceSettings::fromMap(const QVariantMap &map, const SequenceSettings &base)
@@ -97,6 +98,8 @@ SequenceSettings SequenceSettings::fromMap(const QVariantMap &map, const Sequenc
         s.blurSamples = qBound(2, map.value("blurSamples").toInt(), 64);
     if (map.contains("blurSampleLimit"))
         s.blurSampleLimit = qBound(2, map.value("blurSampleLimit").toInt(), 256);
+    if (map.contains("formatTemplate"))
+        s.formatTemplate = map.value("formatTemplate").toString().left(40);
     return s;
 }
 

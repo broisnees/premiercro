@@ -93,6 +93,22 @@ Item {
             onTriggered: timeline.setEffectEnabled(effectMenu.targetClip, effectMenu.fx.index, checked)
         }
         PMenuItem {
+            objectName: "compareEffect"
+            text: qsTr("Before/After This Effect")
+            checkable: true
+            enabled: !!effectMenu.fx && controls.menuHeader.canToggle
+            checked: !!effectMenu.fx && program.compare && program.compareEffect.clip === effectMenu.targetClip
+                     && program.compareEffect.index === effectMenu.fx.index
+            onTriggered: {
+                if (!checked) {
+                    program.compare = false
+                    return
+                }
+                program.compareEffect = { clip: effectMenu.targetClip, index: effectMenu.fx.index, name: effectMenu.fx.name || "" }
+                program.compare = true
+            }
+        }
+        PMenuItem {
             text: qsTr("Save Preset…")
             enabled: !!effectMenu.fx && controls.menuHeader.canToggle
             onTriggered: Ui.run("internal.savePreset:" + effectMenu.targetClip + ":" + controls.menuHeader.blockKey)

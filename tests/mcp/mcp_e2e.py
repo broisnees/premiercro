@@ -230,6 +230,10 @@ def main():
     check(job["state"] in ("running", "done"), "job_start returns a job at once")
     waited = json.loads(s.call("job_wait", {"id": job["id"]})["content"][0]["text"])["result"]
     check(waited["state"] == "done" and len(waited["result"]["silences"]) == 1, "job_wait returns the job's result")
+    kinds = names["job_start"]["inputSchema"]["properties"]["kind"].get("enum", [])
+    check(all(k in kinds for k in ["matte", "autozoom", "track"]), "job_start offers matte, autozoom and track")
+    bad = s.call("job_start", {"kind": "matte", "args": {"clip": 99999}})
+    check(bad["isError"] and "media clip" in bad["content"][0]["text"], "a matte job on no clip says what it needs")
 
     out = os.path.join(work, "cut.mp4")
     exported = s.call("export_run", {"output": out, "start": 0, "end": 30}, {"progressToken": "export"})
@@ -241,6 +245,11 @@ def main():
     check(all(step.startswith("Agent: ") for step in history["steps"]), "every agent request is one Agent: step")
     undo = s.call("edit_undo")
     check(not undo["isError"] and "Agent: Add a marker" in undo["content"][0]["text"], "edit_undo takes back the last request")
+    template = json.loads(s.call("sequence_applyTemplate", {"template": "short"})["content"][0]["text"])["result"]
+    check(template["template"]["id"] == "short" and template["clips"] >= 1, "sequence_applyTemplate sets the sequence up as a Short")
+    shaped = json.loads(s.call("sequence_get")["content"][0]["text"])["result"]
+    check(json.dumps(shaped).find("1920") >= 0, "the sequence is 1080 x 1920 after it")
+    s.call("edit_undo")
 
     destroy = s.call("media_remove", {"paths": [clip]})
     check(destroy["isError"] and "confirm" in destroy["content"][0]["text"], "a destructive tool wants confirm: true")

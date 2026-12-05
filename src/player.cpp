@@ -174,6 +174,8 @@ void Player::setScene(const SequenceSet &scene)
                     for (Effect &effect : clip.effects)
                         if (const EffectDef *def = effects::find(effect.type); def && def->video && !def->intrinsic)
                             effect.enabled = false;
+        m_renderCompare = m_compare;
+        m_beforeScene = m_compare ? beforeScene(m_renderScene, m_compareEffect) : SequenceSet();
         ++m_generation;
         m_ahead.clear();
     }
@@ -244,7 +246,8 @@ int Player::prefetchLimitLocked() const
 {
     // About two RGBA layers a frame, at the size being drawn.
     const double scale = qBound(0.05, m_wantScale, 1.0);
-    const double frameBytes = qMax(1.0, double(m_renderWidth) * m_renderHeight * scale * scale * 8.0);
+    // Comparing keeps a before picture with each: twice that.
+    const double frameBytes = qMax(1.0, double(m_renderWidth) * m_renderHeight * scale * scale * (m_renderCompare ? 16.0 : 8.0));
     return qMin(m_prefetchFrames, qMax(m_prefetchFrames > 0 ? 2 : 0, int(m_prefetchBudget / frameBytes)));
 }
 
@@ -345,7 +348,90 @@ void Player::setLoop(bool loop)
 FrameLayers Player::frame() const
 {
     std::lock_guard lock(m_mutex);
+    if (m_compare && m_frame.before)
+        return splitFrame(*m_frame.before, m_frame, m_compareSplit);
     return m_frame;
+}
+
+FrameLayers Player::splitFrame(const FrameLayers &before, const FrameLayers &after, double at)
+{
+    at = std::clamp(at, 0.0, 1.0);
+    FrameLayers out;
+    out.frame = after.frame;
+    out.width = after.width;
+    out.height = after.height;
+    out.generation = after.generation;
+    out.transparent = after.transparent && before.transparent;
+    const auto half = [&](const FrameLayers &picture, const QMarginsF &crop) {
+        Layer layer;
+        layer.kind = Layer::Nested;
+        auto nested = std::make_shared<FrameLayers>(picture);
+        nested->before.reset();
+        layer.nested = nested;
+        layer.size = QSizeF(after.width, after.height);
+        layer.center = QPointF(after.width / 2.0, after.height / 2.0);
+        layer.crop = crop;
+        return layer;
+    };
+    if (at > 0)
+        out.layers.append(half(before, QMarginsF(0, 0, 1 - at, 0)));
+    if (at < 1)
+        out.layers.append(half(after, QMarginsF(at, 0, 0, 0)));
+    return out;
+}
+
+SequenceSet Player::beforeScene(const SequenceSet &scene, const QVariantMap &effect)
+{
+    SequenceSet before = scene;
+    const int clipId = effect.value("clip").toInt();
+    if (clipId > 0) {
+        if (auto it = before.sequences.find(before.root); it != before.sequences.end())
+            if (Clip *clip = it->find(clipId)) {
+                const int index = effect.value("index").toInt();
+                if (index >= 0 && index < clip->effects.size())
+                    clip->effects[index].enabled = false;
+            }
+        return before;
+    }
+    for (TimelineState &state : before.sequences)
+        for (Clip &clip : state.clips)
+            for (Effect &e : clip.effects)
+                if (const EffectDef *def = effects::find(e.type); def && def->video && !def->intrinsic)
+                    e.enabled = false;
+    return before;
+}
+
+void Player::setCompare(bool on)
+{
+    if (on == m_compare)
+        return;
+    m_compare = on;
+    setScene(SequenceSet(m_scene)); // renders the before picture too, or stops
+    emit compareChanged();
+}
+
+void Player::setCompareSplit(double at)
+{
+    at = std::clamp(at, 0.0, 1.0);
+    if (std::abs(at - m_compareSplit) < 1e-6)
+        return;
+    {
+        std::lock_guard lock(m_mutex);
+        m_compareSplit = at;
+    }
+    // Both pictures are at hand: moving the line draws again, it doesn't
+    // render.
+    emit compareChanged();
+}
+
+void Player::setCompareEffect(const QVariantMap &effect)
+{
+    if (effect == m_compareEffect)
+        return;
+    m_compareEffect = effect;
+    if (m_compare)
+        setScene(SequenceSet(m_scene));
+    emit compareChanged();
 }
 
 double Player::previewScale() const
@@ -427,6 +513,8 @@ void Player::renderLoop()
         }
 
         const SequenceSet scene = m_renderScene;
+        const bool compare = m_renderCompare;
+        const SequenceSet before = compare ? m_beforeScene : SequenceSet();
         const double scale = m_wantScale;
         if (m_optionsDirty || m_draft != m_drawnDraft) {
             RenderOptions options = m_renderOptions;
@@ -444,6 +532,8 @@ void Player::renderLoop()
         const auto started = std::chrono::steady_clock::now();
         try {
             result = compositor.layers(scene, frame, scale);
+            if (compare)
+                result.before = std::make_shared<FrameLayers>(compositor.layers(before, frame, scale));
         } catch (...) {
             ok = false;
         }

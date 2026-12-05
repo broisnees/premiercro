@@ -16,7 +16,8 @@ PDialog {
     readonly property var preset: presets[Math.max(0, Math.min(presetIndex, presets.length - 1))]
 
     function openNow() {
-        presetIndex = 0
+        const fromTemplate = exportDialog.templatePreset()
+        presetIndex = fromTemplate ? Math.max(0, presets.findIndex(p => p.name === fromTemplate.name)) : 0
         const folder = StandardPaths.writableLocation(StandardPaths.MoviesLocation).toString().replace(/^file:\/\//, "")
         outputPath = decodeURIComponent(folder) + "/" + timeline.activeName + "." + exporter.extensionFor(preset.presetId)
         open()

@@ -90,6 +90,7 @@
 #include "timeline.h"
 #include "transcriber.h"
 #include "agentjobs.h"
+#include "formattemplates.h"
 #include "captionanim.h"
 #include "commandregistry.h"
 #include "silence.h"
@@ -4290,6 +4291,93 @@ const Desc *ladspa_descriptor(unsigned long i) { return i == 0 ? &gain : i == 1 
         QCOMPARE(player.soloChannel(), 2);
         player.setSoloChannel(7);
         QCOMPARE(player.soloChannel(), 0);
+    }
+
+    // Before/After split: the left of the line without the effects, the
+    // right as edited; one effect or the whole stack.
+    void beforeAfterSplit()
+    {
+        Timeline timeline;
+        TimelineState state = TimelineState::makeDefault();
+        state.setFormat(160, 90, 30, 1);
+        const int id = state.placeSynthetic("bars", 0, 0, -1, 30).first();
+        QVERIFY(state.addEffect(id, "invert"));
+        QVERIFY(state.addEffect(id, "tint"));
+        timeline.reset(state);
+        const SequenceSet scene = timeline.scene();
+        Compositor compositor(RenderOptions{false});
+        const FrameLayers after = compositor.layers(scene, 5, 1.0);
+        const FrameLayers before = compositor.layers(Player::beforeScene(scene, {}), 5, 1.0);
+        const QImage split = Compositor::flatten(Player::splitFrame(before, after, 0.25), QSize(160, 90));
+        const QImage edited = Compositor::flatten(after, QSize(160, 90));
+        const QImage plain = Compositor::flatten(before, QSize(160, 90));
+        QCOMPARE(split.pixel(10, 30), plain.pixel(10, 30));    // before: the bars as they are
+        QCOMPARE(split.pixel(120, 30), edited.pixel(120, 30)); // after: as edited
+        QVERIFY(plain.pixel(10, 30) != edited.pixel(10, 30) && plain.pixel(120, 30) != edited.pixel(120, 30));
+        // One effect: only Invert off, Tint stays.
+        const Clip *clip = timeline.state().find(id);
+        int invert = -1;
+        for (int i = 0; i < clip->effects.size(); ++i)
+            if (clip->effects[i].type == "invert")
+                invert = i;
+        const SequenceSet one = Player::beforeScene(scene, {{"clip", id}, {"index", invert}});
+        const Clip *off = one.find(one.root)->find(id);
+        QVERIFY(!off->effects[invert].enabled);
+        QVERIFY(off->effect("tint")->enabled && off->effect("motion")->enabled);
+        // The ends: all before, all after.
+        QCOMPARE(Player::splitFrame(before, after, 0).layers.size(), 1);
+        QCOMPARE(Player::splitFrame(before, after, 1).layers.first().crop.right(), 0.0);
+
+        // The player renders both while comparing; moving the line doesn't render.
+        Player player;
+        player.setScene(scene);
+        QSignalSpy ready(&player, &Player::frameReady);
+        player.setCompare(true);
+        player.seek(5);
+        QVERIFY(ready.wait(5000));
+        QTRY_VERIFY_WITH_TIMEOUT(player.frame().layers.size() == 2, 5000);
+        QSignalSpy redraw(&player, &Player::compareChanged);
+        ready.clear();
+        QElapsedTimer timer;
+        timer.start();
+        for (int i = 0; i <= 100; ++i)
+            player.setCompareSplit(i / 100.0);
+        const double ms = timer.nsecsElapsed() / 1e6;
+        QCOMPARE(redraw.size(), 101);
+        QCOMPARE(ready.size(), 0);
+        QCOMPARE(player.frame().layers.size(), 1); // at 1: all before
+        player.setCompare(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!player.frame().before && player.frame().layers.size() == 1, 5000);
+        qInfo("before/after: 101 line moves %.2f ms (no renders)", ms);
+
+        // What comparing costs a frame: 1080p H.264 with Lumetri, rendered
+        // alone and with its before picture.
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH") && !m_colors.isEmpty()) {
+            const QString path = m_media.filePath("compare1080.mp4");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", path}));
+            Timeline big;
+            TimelineState st = TimelineState::makeDefault();
+            const int clipId = st.place(MediaInfo::probe(path), -1, -1, 0, 0, -1, false, true, false).first();
+            QVERIFY(st.addEffect(clipId, "lumetri"));
+            st.find(clipId)->effect("lumetri")->params["saturation"] = Param{40, {}};
+            big.reset(st);
+            const SequenceSet set = big.scene();
+            const SequenceSet off = Player::beforeScene(set, {});
+            Compositor c(RenderOptions{false});
+            c.layers(set, 0, 0.5);
+            QElapsedTimer t;
+            t.start();
+            for (int f = 1; f <= 60; ++f)
+                c.layers(set, f, 0.5);
+            const double alone = t.nsecsElapsed() / 1e6 / 60;
+            t.restart();
+            for (int f = 61; f <= 120; ++f) {
+                c.layers(set, f, 0.5);
+                c.layers(off, f, 0.5);
+            }
+            const double both = t.nsecsElapsed() / 1e6 / 60;
+            qInfo("before/after bench: 1080p frame %.2f ms alone, %.2f ms with the before picture", alone, both);
+        }
     }
 
     void shuttleAudio()
@@ -18946,6 +19034,108 @@ private slots:
         QCOMPARE(zoomed.value("state").toString(), QString("done"));
         QCOMPARE(zoomed.value("result").toObject().value("from").toString(), QString("motion"));
         QVERIFY(zoomed.value("result").toObject().value("zooms").toInt() >= 0);
+    }
+
+    // Format templates: frame, layout, captions and the export they name.
+    void formatTemplates()
+    {
+        QCOMPARE(formats::all().size(), 3);
+        // A 16:9 screen recording on V1 with a 16:9 webcam over it on V2.
+        TimelineState state = TimelineState::makeDefault();
+        state.setFormat(1280, 720, 25, 1);
+        const int screen = state.placeSynthetic("matte", 0, 0, -1, 100).first();
+        const int webcam = state.placeSynthetic("matte", 0, 1, -1, 100).first();
+        for (Clip &c : state.clips)
+            c.kind = "media";
+        const auto size = [](const Clip &) { return QSizeF(1920, 1080); };
+        QVariantList words;
+        for (int i = 0; i < 12; ++i)
+            words.append(QVariantMap{{"start", i * 10}, {"end", i * 10 + 8}, {"text", QString("word%1").arg(i)}});
+
+        TimelineState tutorial = state;
+        const QVariantMap done = formats::apply(tutorial, *formats::find("youtubeTutorial"), size, words);
+        QCOMPARE(tutorial.width, 1920);
+        QCOMPARE(tutorial.fpsNum, 25); // keeps the edit's rate
+        QCOMPARE(tutorial.settings.formatTemplate, QString("youtubeTutorial"));
+        QCOMPARE(done.value("pictureInPicture").toInt(), 1);
+        const Effect *pip = tutorial.find(webcam)->effect("motion");
+        QVERIFY(std::abs(pip->param("scale", 0) - 30) < 1e-6);
+        // Bottom right, 3 % in: its right edge at 1920 - 57.6.
+        QVERIFY(std::abs(960 + pip->param("x", 0) + 1920 * 0.15 - (1920 - 57.6)) < 1e-6);
+        QVERIFY(pip->param("y", 0) > 0);
+        QVERIFY(tutorial.find(webcam)->effect("dropShadow"));
+        QCOMPARE(tutorial.find(screen)->effect("motion")->param("scale", 0), 100.0);
+        QVERIFY(!tutorial.find(screen)->effect("dropShadow"));
+        QVERIFY(done.value("captions").toInt() >= 1);
+        QCOMPARE(tutorial.captionStyleFor(tutorial.captions.first()).name, QString("YouTube Tutorial"));
+        QString preset;
+        QCOMPARE(formats::exportDefaults(tutorial, &preset).value("loudnessTarget").toDouble(), -14.0);
+        QCOMPARE(preset, QString("h264"));
+        // A preset the agent named itself wins.
+        QString other = "prores";
+        QVERIFY(formats::exportDefaults(tutorial, &other).isEmpty());
+
+        // Short: portrait, every clip reframed, pop captions 3 words a line.
+        TimelineState vertical = state;
+        const QVariantMap shortDone = formats::apply(vertical, *formats::find("short"), size, words);
+        QCOMPARE(vertical.width, 1080);
+        QCOMPARE(vertical.height, 1920);
+        QCOMPARE(shortDone.value("pictureInPicture").toInt(), 0);
+        QVERIFY(vertical.find(screen)->effect("autoReframe") && vertical.find(webcam)->effect("autoReframe"));
+        QCOMPARE(vertical.captionStyleFor(vertical.captions.first()).animation, QString("pop"));
+        for (const Caption &c : vertical.captions)
+            QVERIFY2(c.text.split(' ', Qt::SkipEmptyParts).size() <= 3, qPrintable(c.text));
+        // Applying it again doesn't stack a second Auto Reframe.
+        formats::apply(vertical, *formats::find("short"), size, {});
+        QCOMPARE(std::count_if(vertical.find(screen)->effects.begin(), vertical.find(screen)->effects.end(),
+                               [](const Effect &e) { return e.type == "autoReframe"; }), 1);
+
+        // Podcast clip without a transcript: the look waits on the track.
+        TimelineState square = state;
+        const QVariantMap podcast = formats::apply(square, *formats::find("podcastClip"), size, {});
+        QCOMPARE(square.width, 1080);
+        QCOMPARE(square.height, 1080);
+        QCOMPARE(podcast.value("captions").toInt(), 0);
+        QVERIFY(square.captions.isEmpty());
+        const int style = square.captionTracks[square.activeCaptionTrack].style;
+        QVERIFY(std::any_of(square.captionStyles.begin(), square.captionStyles.end(),
+                            [&](const CaptionStyle &s) { return s.id == style && s.animation == "karaoke"; }));
+        // An empty sequence takes the template's rate; the setting survives JSON.
+        TimelineState fresh = TimelineState::makeDefault();
+        fresh.setFormat(1920, 1080, 24, 1);
+        formats::apply(fresh, *formats::find("short"), size, {});
+        QCOMPARE(fresh.fpsNum, 30);
+        QCOMPARE(SequenceSettings::fromJson(fresh.settings.toJson()).formatTemplate, QString("short"));
+
+        // Through the Timeline: one undo step; a copy with newSequence.
+        Timeline timeline;
+        timeline.reset(state);
+        formats::FormatTemplates templates(&timeline, nullptr);
+        const int original = timeline.activeSequence();
+        QElapsedTimer timer;
+        timer.start();
+        const QVariantMap copy = templates.apply("short", true);
+        const qint64 ms = timer.elapsed();
+        QVERIFY(copy.value("sequence").toInt() != original);
+        QCOMPARE(timeline.state().height, 1920);
+        QCOMPARE(templates.active().value("id").toString(), QString("short"));
+        QCOMPARE(timeline.sequenceState(original)->height, 720);
+        QVERIFY(!templates.apply("nope", false).value("sequence").isValid());
+        templates.apply("podcastClip", false);
+        QCOMPARE(timeline.state().height, 1080);
+        timeline.undo();
+        QCOMPARE(timeline.state().height, 1920);
+
+        // perf: 500 clips, the layout pass alone.
+        TimelineState big = TimelineState::makeDefault();
+        for (int i = 0; i < 500; ++i)
+            big.placeSynthetic("matte", i * 30, i % 2, -1, 30);
+        for (Clip &c : big.clips)
+            c.kind = "media";
+        timer.restart();
+        formats::apply(big, *formats::find("youtubeTutorial"), size, {});
+        qInfo("format template: %lld ms to apply as a new sequence (2 clips), %.2f ms layout of 500 clips", ms,
+              timer.nsecsElapsed() / 1e6);
     }
 
     // ---- Screen recording effects (screenfx.cpp) --------------------------------

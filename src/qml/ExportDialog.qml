@@ -197,7 +197,15 @@ PDialog {
         destination(qsTr("Facebook 1080p Full HD"), "facebook", 1920, 1080, 12),
         destination(qsTr("TikTok 1080p Full HD"), "tiktok", 1080, 1920, 12, true)
     ]
-    readonly property var builtIns: [adaptive("high"), adaptive("medium"), adaptive("low")].concat(destinationPresets)
+    // Format templates' presets (formattemplates.h): a sequence made from
+    // one opens the dialog on its preset.
+    readonly property var templatePresets: formatTemplates.list.map(t => ({ name: t.exportName, presetId: t.exportPreset, builtIn: true,
+                                                                             settings: t.exportSettings, template: t.id }))
+    function templatePreset() {
+        const id = (timeline.sequenceSettings || {}).formatTemplate || ""
+        return id === "" ? null : templatePresets.find(p => p.template === id) || null
+    }
+    readonly property var builtIns: [adaptive("high"), adaptive("medium"), adaptive("low")].concat(destinationPresets, templatePresets)
     readonly property var allPresets: builtIns.concat(exporter.userPresets)
     function applyPreset(p) {
         presetName = p ? p.name : ""
@@ -290,6 +298,9 @@ PDialog {
         opts = Object.assign(sequenceDefaults(), prefs.exportFtp || {})
         previewFrame = Math.min(program.position, Math.max(0, timeline.duration - 1))
         retarget()
+        const fromTemplate = templatePreset()
+        if (fromTemplate && (presetName === "" || templatePresets.some(p => p.name === presetName)))
+            applyPreset(fromTemplate)
         refreshPreview()
     }
     onPresetIdChanged: refreshPreview()

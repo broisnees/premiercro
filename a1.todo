@@ -163,9 +163,9 @@ Keeps calling the `whisper-cli` binary the Transcriber already supports; nothing
 - [x] 110. **Command palette** (`Ctrl+P`) for every command, effect, preset and panel.
 - [ ] 111. **Recipes**: record a chain of steps (remove silences, add captions, auto zoom, export 9x16) and replay it on new footage.
 - [ ] 112. **Beat detection**: markers on the music's beats, cuts that snap to them, and auto-cut B-roll to the beat.
-- [ ] 113. **Format templates**: YouTube tutorial, short, podcast clip, each with layout, captions and export preset ready.
+- [x] 113. **Format templates**: YouTube tutorial, short, podcast clip, each with layout, captions and export preset ready. Sequence > Format Template (or File > New Sequence from Template, or `sequence_applyTemplate`): YouTube Tutorial 1920x1080 with the webcam track as a corner picture-in-picture and two-line subtitles; Short 1080x1920 with Auto Reframe, pop captions and the Shorts safe zone; Podcast Clip 1080x1080 with Auto Reframe and karaoke captions. Captions are built from the transcript when there is one; Export, Quick Export and agent exports open on the template's preset (loudness normalized).
 - [x] 114. **Platform safe-zone overlays** for Shorts, Reels and TikTok in the Program monitor.
-- [ ] 115. **Before and after split** in the monitor for any effect or the whole stack.
+- [x] 115. **Before and after split** in the monitor for any effect or the whole stack. View > Before/After Split (and the Program Monitor's menu) splits the picture at a line you drag; an effect's Effect Controls menu has Before/After This Effect. Both pictures are kept, so moving the line only redraws.
 - [x] 116. **Bypass the whole effect stack** on a clip with one toggle for quick A/B.
 
 ## A15. Agent control: CLI and MCP for every feature
@@ -184,7 +184,7 @@ drivable by any AI agent, not just export.
 - [x] 124. **Frame tool**: render any frame or a contact sheet of the sequence to PNG so the agent can look at what it made.
 - [x] 125. **Audio tool**: loudness, peaks, silence ranges and waveform summary so the agent can reason about sound without listening.
 - [x] 126. **Transcript-addressed edits**: "cut from word 120 to word 145" instead of timecodes.
-- [~] 127. **Analysis job tools**: start background matte, transcription, auto zoom, tracking; poll progress; read results. *Left: jobs cover transcription, silence analysis and export; background matte, auto zoom and tracking jobs are not wired in yet (jobs::addKind takes them).*
+- [x] 127. **Analysis job tools**: start background matte, transcription, auto zoom, tracking; poll progress; read results. `job_start` kinds transcribe, silences, export, matte (clicks, clean plate or smart key, analyzed through the clip), autozoom (clicks or motion) and track (a point, or the face blur), with `job_status`, `job_wait`, `job_cancel`.
 - [x] 128. **Export tool** with presets, In/Out and progress notifications.
 - [x] 129. **Dry run**: any edit tool can return the diff it would make without applying it.
 - [x] 130. **Agent edits grouped** as one named undo step per request ("Agent: remove silences").

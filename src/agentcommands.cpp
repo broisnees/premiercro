@@ -15,6 +15,7 @@
 #include "presetlibrary.h"
 #include "project.h"
 #include "silence.h"
+#include "formattemplates.h"
 #include "timeline.h"
 #include "transcriber.h"
 #include "transcriptedit.h"
@@ -273,6 +274,31 @@ void registerReads(Registry &r)
                    return failed(call, "no such sequence");
                timeline->openSequence(int(call.integer("sequence")));
                return QJsonObject{{"activeSequence", timeline->activeSequence()}};
+           }});
+
+    r.add({"sequence.applyTemplate", "Apply a format template",
+           "Sets the sequence up for one kind of video: youtubeTutorial (1920x1080, webcam picture-in-picture over the screen "
+           "recording, two-line subtitles), short (1080x1920, Auto Reframe, pop captions in the safe zone) or podcastClip "
+           "(1080x1080, Auto Reframe, karaoke captions, -16 LUFS). Builds captions from the transcript when there is one; "
+           "export_run then defaults to the template's preset settings. With newSequence, works on a copy.",
+           {arg("template", "string", "Template", [] {
+                QStringList ids;
+                for (const formats::Template &t : formats::all())
+                    ids.append(t.id);
+                return ids;
+            }()),
+            opt("newSequence", "boolean", "Apply to a new copy of the sequence", false)},
+           Edits, [](Call &call) -> QJsonValue {
+               Timeline *timeline = tl(call);
+               if (!timeline)
+                   return {};
+               formats::FormatTemplates templates(timeline, qobject_cast<TranscriptTools *>(call.context.objects.value("transcriptTools").data()));
+               const QVariantMap result = templates.apply(call.string("template"), call.boolean("newSequence"));
+               if (result.isEmpty())
+                   return failed(call, "no such template, or nothing changed");
+               QJsonObject out = QJsonObject::fromVariantMap(result);
+               out.insert("template", QJsonObject::fromVariantMap(templates.active()));
+               return out;
            }});
 
     r.add({"clip.get", "Read a clip", "One clip with all its effects, every parameter's value at `frame` and its keyframes.",
@@ -949,28 +975,7 @@ void registerEdits(Registry &r)
                const QVector<Caption> made = captionanim::build(words, rules, timeline->state().fps());
                int count = 0;
                timeline->editWith(QObject::tr("Animated Captions"), [&](TimelineState &state) {
-                   state.ensureCaptionTrack();
-                   const int track = state.activeCaptionTrack;
-                   int styleId = 0;
-                   for (const CaptionStyle &s : state.captionStyles)
-                       styleId = std::max(styleId, s.id);
-                   style.id = ++styleId;
-                   style.name = QObject::tr("Animated %1").arg(call.string("preset"));
-                   state.captionStyles.append(style);
-                   state.captionTracks[track].style = style.id;
-                   state.captions.erase(std::remove_if(state.captions.begin(), state.captions.end(),
-                                                       [&](const Caption &c) { return c.track == track; }),
-                                        state.captions.end());
-                   for (const Caption &c : made) {
-                       const int id = state.addCaption(c.start, c.duration, c.text);
-                       for (Caption &added : state.captions)
-                           if (added.id == id) {
-                               added.words = c.words;
-                               added.track = track;
-                           }
-                       ++count;
-                   }
-                   state.showCaptions = true;
+                   count = captionanim::install(state, made, style, QObject::tr("Animated %1").arg(call.string("preset")));
                });
                return QJsonObject{{"captions", count}, {"preset", call.string("preset")}};
            }});
@@ -1031,13 +1036,14 @@ void registerEdits(Registry &r)
                if (call.context.readOnly)
                    return failed(call, "read-only mode: export writes a file");
                QString preset = call.string("preset");
+               // A sequence set up from a format template exports with its preset.
+               QVariantMap overrides = formats::exportDefaults(timeline->state(), &preset);
                if (preset.isEmpty()) {
                    const auto presets = Exporter::availablePresets();
                    if (presets.isEmpty())
                        return failed(call, "ffmpeg has none of the supported encoders");
                    preset = presets.first().id;
                }
-               QVariantMap overrides;
                if (call.integer("start") >= 0 && call.integer("end") > call.integer("start")) {
                    overrides["rangeIn"] = call.integer("start");
                    overrides["rangeOut"] = call.integer("end");

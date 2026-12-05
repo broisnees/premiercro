@@ -58,6 +58,13 @@ class Player : public QObject {
     // Motion and Opacity, for a quick before and after; the sequence keeps
     // them.
     Q_PROPERTY(bool fxMute READ fxMute WRITE setFxMute NOTIFY fxMuteChanged)
+    // Before/After split: the frame with effects off left of `compareSplit`
+    // (a fraction of the width), as edited right of it. `compareEffect`
+    // {clip, index} compares one effect; empty compares every clip's whole
+    // video effect stack (Motion, Opacity and Time Remapping stay on).
+    Q_PROPERTY(bool compare READ compare WRITE setCompare NOTIFY compareChanged)
+    Q_PROPERTY(double compareSplit READ compareSplit WRITE setCompareSplit NOTIFY compareChanged)
+    Q_PROPERTY(QVariantMap compareEffect READ compareEffect WRITE setCompareEffect NOTIFY compareChanged)
     // Audio Meters' Solo buttons: 0 none, 1 left, 2 right (shared by every player).
     Q_PROPERTY(int soloChannel READ soloChannel WRITE setSoloChannel NOTIFY soloChannelChanged)
     Q_PROPERTY(QVariantList trackLevels READ trackLevels NOTIFY levelsChanged)
@@ -216,6 +223,19 @@ public:
     bool runOn() const { return m_runOn; }
     bool fxMute() const { return m_fxMute; }
     void setFxMute(bool on);
+    bool compare() const { return m_compare; }
+    void setCompare(bool on);
+    double compareSplit() const { return m_compareSplit; }
+    void setCompareSplit(double at);
+    QVariantMap compareEffect() const { return m_compareEffect; }
+    void setCompareEffect(const QVariantMap &effect);
+    // The two pictures side by side as one frame: `before` left of `at`
+    // (0..1 of the width), `after` right of it, each a full-frame nested
+    // layer cropped at the line, so both renderers draw it as they are.
+    static FrameLayers splitFrame(const FrameLayers &before, const FrameLayers &after, double at);
+    // `scene` with the compared effects off: one effect of the root
+    // sequence's clip, or every non-intrinsic video effect everywhere.
+    static SequenceSet beforeScene(const SequenceSet &scene, const QVariantMap &effect);
     void setRunOn(bool on) { if (on != m_runOn) { m_runOn = on; emit runOnChanged(); } }
 
     // Audio Hardware > Device Class: the classes this system offers and a
@@ -275,6 +295,7 @@ signals:
     void loopChanged();
     void runOnChanged();
     void fxMuteChanged();
+    void compareChanged();
     void frameReady();
     // Playing has its first frame and the clock runs (after play() or a
     // seek while playing).
@@ -303,6 +324,8 @@ private:
     std::thread m_thread;
     bool m_quit = false;
     SequenceSet m_renderScene;
+    SequenceSet m_beforeScene; // compared: the scene with those effects off
+    bool m_renderCompare = false;
     RenderOptions m_renderOptions;
     bool m_optionsDirty = false;
     quint64 m_generation = 1;
@@ -338,6 +361,9 @@ private:
     bool m_loop = false;
     bool m_runOn = false;
     bool m_fxMute = false;
+    bool m_compare = false;
+    double m_compareSplit = 0.5;
+    QVariantMap m_compareEffect;
     bool looping() const;
     void armLoop();
     int m_auditionClip = 0;
