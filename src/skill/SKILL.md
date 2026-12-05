@@ -78,7 +78,7 @@ All frames are sequence frames; `sequence_get` gives the frame rate.
 | `transcript_fixWord`, `transcript_renameSpeaker`, `transcript_vocabulary` | Transcript fixes |
 | `edit_undo`, `edit_redo`, `project_save` | History and saving |
 | `export_run` | Render and encode, with progress |
-| `job_start`, `job_status`, `job_wait`, `job_cancel` | Background transcription, silence analysis and exports |
+| `job_start`, `job_status`, `job_wait`, `job_cancel` | Background transcription, silence analysis, exports, background mattes, auto zoom and tracking |
 | `commands_list`, `command_run` | Every other command: the app's own methods (`timeline.splitClip`, `mediaPool.newBin`...) and, attached, its menu commands (`ui_run`) |
 
 Every editing tool takes `"dryRun": true`. Tools that delete media or
@@ -99,5 +99,20 @@ indexes; `transcript_cut {"from": 120, "to": 145}` removes them.
 Social captions: `captions_animate {"preset": "pop", "maxWordsPerLine": 3,
 "keywords": ["free=🔥"]}` (presets: pop, bounce, typewriter, box, karaoke),
 then `captions_dodgeFaces` on vertical video.
+
+Cut the subject out: `job_start {"kind": "matte", "args": {"clip": 12}}` adds
+Remove Background with a click in the middle and analyzes the whole clip;
+`"points": [{"x": 0.5, "y": 0.3}, {"x": 0.9, "y": 0.1, "include": false}]`
+(fractions of the frame) picks it, `"mode": "plate", "frame": 40` uses a frame
+without the subject as a clean plate, and `"mode": "key"` keys a green screen.
+
+Screen recordings: `job_start {"kind": "autozoom", "args": {"clip": 12}}`
+zooms on the recorded clicks when the recording has them, else on where the
+picture changes (`"from": "motion"`).
+
+Tracking: `job_start {"kind": "track", "args": {"clip": 12, "target": 15,
+"frame": 0, "x": 640, "y": 300}}` follows that point (sequence pixels) and
+moves clip 15 with it; `{"clip": 12, "face": true}` blurs the main face.
+`job_cancel` stops any of them.
 
 Export: `export_presets`, then `export_run {"output": "/tmp/out.mp4", "preset": "h264"}`.

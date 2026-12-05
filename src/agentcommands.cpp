@@ -1134,7 +1134,9 @@ void registerApp(Registry &r)
 
     r.add({"job.start", "Start a background job",
            "Starts long analysis in the background and returns a job id to poll with job_status: transcribe (scope: sequence, "
-           "selection, inout or bin), silences, export.",
+           "selection, inout or bin), silences, export; matte (clip, mode subject|plate|key, frame, points [{x, y, include}] in "
+           "frame fractions: Remove Background, analyzed through the clip), autozoom (clip, from clicks|motion, scale) and "
+           "track (clip, target, frame, x, y in sequence pixels; or face: true for the auto face blur).",
            {arg("kind", "string", "What to run", jobs::kinds()), opt("args", "object", "Arguments for it", QJsonObject())}, Reads,
            [](Call &call) -> QJsonValue {
                QString error;

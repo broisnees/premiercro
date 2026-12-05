@@ -856,7 +856,8 @@ int main(int argc, char *argv[])
     agentContext.presets = &library;
     agentContext.objects = {{"timeline", &timeline},   {"mediaPool", &pool},         {"project", &project},
                             {"transcriber", &transcriber}, {"transcriptTools", &transcriptTools}, {"presets", &library},
-                            {"clipOps", &clipOps},     {"voiceOver", &voiceOver}};
+                            {"clipOps", &clipOps},     {"voiceOver", &voiceOver},   {"matteTool", &matteTool},
+                            {"motionTools", &motionTools}, {"screenTools", &screenTools}};
     AgentBridge agentBridge(agentContext);
     context->setContextProperty("agentBridge", &agentBridge);
     context->setContextProperty("mediaJobs", MediaJobs::instance());

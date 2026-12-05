@@ -1,10 +1,14 @@
 #include "agentjobs.h"
 
+#include "bgremove.h"
 #include "exporter.h"
+#include "motiontools.h"
+#include "screentools.h"
 #include "silence.h"
 #include "timeline.h"
 #include "transcriber.h"
 #include "transcriptedit.h"
+#include "screenfx.h"
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
@@ -55,6 +59,39 @@ void pollAll()
     for (Job &job : table())
         if (job.state == "running" && job.poll)
             job.poll(job);
+}
+
+// The app's own tool when the context has it (so its panels show the
+// work), else one made for the timeline (headless sessions), kept as the
+// timeline's child for later jobs.
+template <class T> T *tool(agent::Context &context, const char *name)
+{
+    if (auto *own = qobject_cast<T *>(context.objects.value(QString::fromLatin1(name)).data()))
+        return own;
+    if (!context.timeline)
+        return nullptr;
+    T *made = context.timeline->template findChild<T *>(QString(), Qt::FindDirectChildrenOnly);
+    return made ? made : new T(context.timeline, context.timeline);
+}
+
+// The clip a job works on: "clip", which must be a media clip.
+const Clip *mediaClip(agent::Context &context, const QJsonObject &args, const char *key, QString *error)
+{
+    if (!context.timeline) {
+        *error = "no timeline here";
+        return nullptr;
+    }
+    if (context.readOnly) {
+        *error = "read-only mode: this job changes the sequence";
+        return nullptr;
+    }
+    const int id = args.value(QLatin1String(key)).toInt();
+    const Clip *clip = context.timeline->state().find(id);
+    if (!clip || clip->kind != "media") {
+        *error = QStringLiteral("\"%1\" must be a media clip's id (got %2)").arg(QLatin1String(key)).arg(id);
+        return nullptr;
+    }
+    return clip;
 }
 
 void builtIns()
@@ -165,6 +202,184 @@ void builtIns()
                 *err = "the export stopped";
             return QJsonObject{{"output", output}, {"preset", preset}, {"renderer", renderer}};
         });
+        return true;
+    });
+
+    // Remove Background: seeds the cut (clicks, a clean plate or a smart
+    // key) and runs the analysis through the clip.
+    addKind("matte", [](agent::Context &context, const QJsonObject &args, Job &job, QString *error) {
+        const Clip *clip = mediaClip(context, args, "clip", error);
+        if (!clip)
+            return false;
+        auto *matte = tool<bgremove::MatteTool>(context, "matteTool");
+        const int id = clip->id;
+        const QString mode = args.value("mode").toString("subject");
+        const qint64 frame = std::clamp(qint64(args.value("frame").toDouble(double(clip->start))), clip->start, clip->end() - 1);
+        if (mode == "key") {
+            const QVariantMap keyed = matte->smartKey(id, frame);
+            if (keyed.isEmpty()) {
+                *error = "no even backdrop to key on that frame";
+                return false;
+            }
+            job.state = "done";
+            *job.progress = 1.0;
+            job.result = QJsonObject::fromVariantMap(keyed);
+            return true;
+        }
+        if (mode == "plate") {
+            if (!matte->setCleanPlate(id, frame)) {
+                *error = "couldn't set the clean plate";
+                return false;
+            }
+        } else if (mode == "subject") {
+            // Clicks in fractions of the sequence frame; by default one in
+            // the middle, where the subject usually is.
+            QJsonArray points = args.value("points").toArray();
+            if (points.isEmpty())
+                points.append(QJsonObject{{"x", 0.5}, {"y", 0.5}});
+            for (const QJsonValue v : points) {
+                const QJsonObject p = v.toObject();
+                const QVariantList one{QVariantMap{{"x", p.value("x").toDouble(0.5)}, {"y", p.value("y").toDouble(0.5)}}};
+                if (matte->stroke(id, frame, one, p.value("include").toBool(true), args.value("radius").toDouble(0.02)) < 0) {
+                    *error = "the click is off the clip's picture on that frame";
+                    return false;
+                }
+            }
+        } else {
+            *error = "mode is subject, plate or key";
+            return false;
+        }
+        const int index = matte->effectIndex(id);
+        const Clip *now = context.timeline->state().find(id);
+        const bgremove::Request request = bgremove::request(now->effects[index], *now, context.timeline->state().fps());
+        const qint64 frames = request.last - request.first + 1;
+        runThreaded(job, [=](std::atomic<double> &progress, std::atomic<bool> &cancel, QString *err) -> QJsonValue {
+            if (!bgremove::analyze(request, [&](double p) {
+                    progress = p;
+                    return !cancel.load();
+                }) && !cancel.load())
+                *err = "the analysis failed (is the media readable?)";
+            return QJsonObject{{"clip", id}, {"effect", index}, {"frames", frames}};
+        });
+        return true;
+    });
+
+    // Auto Zoom on a screen recording: from its recorded clicks when it has
+    // them (or "from": "clicks"), else from where the picture changes.
+    addKind("autozoom", [](agent::Context &context, const QJsonObject &args, Job &job, QString *error) {
+        const Clip *clip = mediaClip(context, args, "clip", error);
+        if (!clip)
+            return false;
+        auto *screen = tool<ScreenTools>(context, "screenTools");
+        const int id = clip->id;
+        const QString from = args.value("from").toString(screen->hasSidecar(id) ? "clicks" : "motion");
+        if (from == "clicks") {
+            const int made = screen->autoZoomFromClicks(id, args.value("scale").toDouble(2));
+            if (made <= 0) {
+                *error = "the clip has no recorded clicks or keys";
+                return false;
+            }
+            job.state = "done";
+            *job.progress = 1.0;
+            job.result = QJsonObject{{"clip", id}, {"from", from}, {"zooms", made}};
+            return true;
+        }
+        if (from != "motion") {
+            *error = "from is clicks or motion";
+            return false;
+        }
+        auto outcome = std::make_shared<int>(-1);
+        QPointer<ScreenTools> watched(screen);
+        auto connection = std::make_shared<QMetaObject::Connection>(
+            QObject::connect(screen, &ScreenTools::autoZoomDone, screen, [outcome, id](int clipId, int count) {
+                if (clipId == id)
+                    *outcome = count;
+            }));
+        if (!screen->autoZoomFromMotion(id)) {
+            QObject::disconnect(*connection);
+            *error = "an auto zoom analysis is already running";
+            return false;
+        }
+        job.poll = [outcome, connection, watched, id, from](Job &j) {
+            if (!watched) {
+                j.state = "failed";
+                j.error = "the screen tools went away";
+                return;
+            }
+            if (*outcome < 0)
+                return;
+            QObject::disconnect(*connection);
+            *j.progress = 1.0;
+            j.state = "done";
+            j.result = QJsonObject{{"clip", id}, {"from", from}, {"zooms", *outcome}};
+        };
+        return true;
+    });
+
+    // Point tracking (a point on "clip" moves "target" along) or the auto
+    // face blur ("face": true).
+    addKind("track", [](agent::Context &context, const QJsonObject &args, Job &job, QString *error) {
+        const Clip *clip = mediaClip(context, args, "clip", error);
+        if (!clip)
+            return false;
+        auto *motion = tool<MotionTools>(context, "motionTools");
+        if (motion->tracking()) {
+            *error = "a track is already running";
+            return false;
+        }
+        const int id = clip->id;
+        const bool face = args.value("face").toBool();
+        auto message = std::make_shared<QString>();
+        auto finished = std::make_shared<bool>(false);
+        auto connection = std::make_shared<QMetaObject::Connection>(
+            QObject::connect(motion, &MotionTools::tracked, motion, [message, finished](const QString &m) {
+                *message = m;
+                *finished = true;
+            }));
+        bool started = false;
+        if (face) {
+            started = motion->faceBlur(id);
+        } else {
+            const int target = args.value("target").toInt();
+            const TimelineState &state = context.timeline->state();
+            started = state.find(target)
+                && motion->trackPoint(id, args.value("frame").toDouble(double(clip->start)),
+                                      args.value("x").toDouble(state.width / 2.0), args.value("y").toDouble(state.height / 2.0), target);
+            if (!started && !state.find(target))
+                *error = "\"target\" must be the id of the clip to move with the point";
+        }
+        if (!started) {
+            QObject::disconnect(*connection);
+            if (error->isEmpty())
+                *error = face ? "the clip can't be tracked (a video media clip, two frames or more)"
+                              : "the point is off the clip's picture, or the clip can't be tracked";
+            return false;
+        }
+        QPointer<MotionTools> watched(motion);
+        job.poll = [watched, message, finished, connection, id, face](Job &j) {
+            if (!watched) {
+                j.state = "failed";
+                j.error = "the motion tools went away";
+                return;
+            }
+            *j.progress = watched->tracking() ? watched->trackProgress() : 1.0;
+            if (!*finished)
+                return;
+            QObject::disconnect(*connection);
+            const QStringList failures{MotionTools::tr("The point could not be tracked."),
+                                       MotionTools::tr("The tracked frames don't overlap the attached clip."),
+                                       MotionTools::tr("No face found in the clip."), MotionTools::tr("The clip can't be changed.")};
+            const bool ok = !failures.contains(*message);
+            j.state = ok ? "done" : "failed";
+            if (ok)
+                j.result = QJsonObject{{"clip", id}, {"face", face}, {"message", *message}};
+            else
+                j.error = *message;
+        };
+        job.onCancel = [watched] {
+            if (watched)
+                watched->cancelTrack();
+        };
         return true;
     });
 }

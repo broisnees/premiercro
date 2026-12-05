@@ -18859,6 +18859,95 @@ private slots:
                              [](const Effect &e) { return e.type == "blur"; }));
     }
 
+    // The matte, auto zoom and track jobs agents start, on a headless
+    // timeline (no app tools in the context: the jobs make their own).
+    void agentMediaJobs()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        Compositor::setCacheDirectory(m_media.filePath("jobmatte"));
+        bgremove::flush();
+        const QString folder = m_media.filePath("jobwalk");
+        QVERIFY(QDir().mkpath(folder));
+        for (int f = 0; f < 12; ++f)
+            QVERIFY(matteScene(f * 6).save(QString("%1/f%2.png").arg(folder).arg(f, 2, 10, QChar('0'))));
+        const QString video = m_media.filePath("jobwalk.mp4");
+        QVERIFY(ffmpeg({"-framerate", "30", "-i", folder + "/f%02d.png", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", video}));
+        MediaPool pool;
+        pool.load({video}, {});
+        Timeline timeline(&pool);
+        const int id = timeline.placeMedia(video, 0).first().toInt();
+        QVERIFY(id);
+        agent::Context context;
+        context.timeline = &timeline;
+        QString error;
+
+        // Errors: not a clip, read-only, a bad mode.
+        QCOMPARE(jobs::start(context, "matte", QJsonObject{{"clip", 999}}, &error), 0);
+        QVERIFY(error.contains("media clip"));
+        context.readOnly = true;
+        error.clear();
+        QCOMPARE(jobs::start(context, "track", QJsonObject{{"clip", id}, {"face", true}}, &error), 0);
+        QVERIFY(error.contains("read-only"));
+        context.readOnly = false;
+        error.clear();
+        QCOMPARE(jobs::start(context, "matte", QJsonObject{{"clip", id}, {"mode", "magic"}}, &error), 0);
+        QVERIFY(jobs::kinds().contains("autozoom"));
+
+        // Matte: two clicks on the person, analyzed through the clip.
+        QElapsedTimer timer;
+        timer.start();
+        const QJsonArray points{QJsonObject{{"x", 0.5}, {"y", 0.3}}, QJsonObject{{"x", 0.5}, {"y", 0.75}}};
+        const int matte = jobs::start(context, "matte", QJsonObject{{"clip", id}, {"points", points}}, &error);
+        QVERIFY2(matte > 0, qPrintable(error));
+        const qint64 startMs = timer.elapsed();
+        const QJsonObject matteDone = jobs::wait(matte, 60, {});
+        QCOMPARE(matteDone.value("state").toString(), QString("done"));
+        QVERIFY(matteDone.value("result").toObject().value("frames").toInt() >= 12);
+        const Clip *clip = timeline.state().find(id);
+        const int index = matteDone.value("result").toObject().value("effect").toInt();
+        QCOMPARE(clip->effects[index].type, QString("bgRemove"));
+        QImage cut, guide;
+        const bgremove::Request request = bgremove::request(clip->effects[index], *clip, timeline.state().fps());
+        QVERIFY(bgremove::cutFor(request, 10, false, &cut, &guide));
+        qInfo("matte job: start %lld ms on the GUI thread, done in %lld ms (12 frames)", startMs, timer.elapsed());
+
+        // Track: a point on the person moves a title along.
+        const int title = timeline.state().clips.isEmpty() ? 0 : [&] {
+            TimelineState state = timeline.state();
+            const int made = state.placeSynthetic("matte", 0, 1, -1, 12).first();
+            timeline.reset(state);
+            return made;
+        }();
+        QVERIFY(title);
+        timer.restart();
+        const int track = jobs::start(context, "track", QJsonObject{{"clip", id}, {"target", title}, {"frame", 0},
+                                                                    {"x", timeline.state().width / 2.0}, {"y", timeline.state().height * 0.4}}, &error);
+        QVERIFY2(track > 0, qPrintable(error));
+        qInfo("track job: start %lld ms on the GUI thread", timer.elapsed());
+        const QJsonObject tracked = jobs::wait(track, 60, {});
+        QVERIFY2(tracked.value("state").toString() == "done", qPrintable(QJsonDocument(tracked).toJson()));
+        QVERIFY(timeline.state().find(title)->effect("motion")->params["x"].keys.size() >= 5);
+        // The face blur ends with a blur keyed on the face, or the reason
+        // there is none.
+        const QJsonObject faces = jobs::wait(jobs::start(context, "track", QJsonObject{{"clip", id}, {"face", true}}, &error), 60, {});
+        const bool blurred = std::any_of(timeline.state().find(id)->effects.begin(), timeline.state().find(id)->effects.end(),
+                                         [](const Effect &e) { return e.type == "blur"; });
+        if (faces.value("state").toString() == "done")
+            QVERIFY(blurred);
+        else
+            QVERIFY(faces.value("state").toString() == "failed" && !blurred && !faces.value("error").toString().isEmpty());
+
+        // Auto zoom from motion (no recorded clicks here) finishes either way.
+        QCOMPARE(jobs::start(context, "autozoom", QJsonObject{{"clip", id}, {"from", "clicks"}}, &error), 0);
+        const int zoom = jobs::start(context, "autozoom", QJsonObject{{"clip", id}}, &error);
+        QVERIFY2(zoom > 0, qPrintable(error));
+        const QJsonObject zoomed = jobs::wait(zoom, 60, {});
+        QCOMPARE(zoomed.value("state").toString(), QString("done"));
+        QCOMPARE(zoomed.value("result").toObject().value("from").toString(), QString("motion"));
+        QVERIFY(zoomed.value("result").toObject().value("zooms").toInt() >= 0);
+    }
+
     // ---- Screen recording effects (screenfx.cpp) --------------------------------
 
     void screenZoomSpringAndBlocks()
