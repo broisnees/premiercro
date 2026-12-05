@@ -1565,6 +1565,10 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
             bool ok = true;
             QString stabilizing, mediaPath = clip.path;
             double flowFactor = 0;
+            // Shutter Emulation: the decoder and time of the picture shown, for
+            // the frames after it inside the shutter.
+            VideoDecoder *shownDecoder = nullptr;
+            double shownUs = -1;
             // Clip > Adjustment Layer on a synthetic item makes it one.
             const bool adjusts = clip.kind == "adjustment"
                                  || (clip.kind != "media" && clip.kind != "sequence" && clip.item.value("adjustmentLayer").toBool());
@@ -1687,6 +1691,10 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 if (flowFactor > 0)
                     us = us / flowFactor + 0.5e6 * state->fpsDen / state->fpsNum;
                 const VideoFramePtr picture = decoder && decoder->isOpen() ? (decoder->setDraft(m_options.draft), decoder->frame(std::llround(us))) : nullptr;
+                if (picture && flowFactor <= 0 && morphPath.isEmpty()) {
+                    shownDecoder = decoder;
+                    shownUs = us;
+                }
                 if (!picture) {
                     layer.kind = Layer::Image;
                     layer.size = QSizeF(W, H) * motionScale;
@@ -2160,7 +2168,32 @@ void Compositor::build(const SequenceSet &set, int sequenceId, qint64 frame, dou
                 // Frame Blending: a speed change lands between source
                 // frames; lay the next one over at the fraction it's due.
                 // Optical Flow blends too until its render is ready.
-                if (clip.interpolation >= 1 && clip.holdAt < 0 && flowFactor <= 0 && clip.kind == "media" && layer.kind == Layer::Frame
+                // Shutter Emulation: source frames come faster than the
+                // sequence's (120 fps in 24, or a speed-up); the ones the
+                // shutter would have stayed open for are averaged, each laid
+                // over at 1/k so all count the same, as a camera at that
+                // shutter angle would have caught the motion.
+                const int shutterFrames = clip.interpolation == 3 && clip.holdAt < 0 && shownDecoder && shownUs >= 0
+                                              && layer.kind == Layer::Frame && layer.frame
+                                              // Interpret Footage (120 played as 24) slows it: count by the rate it plays at.
+                                              ? shutterSamples(MediaInfo::knownFps(clip.path) * MediaInfo::interpretation(clip.path),
+                                                               state->fps(), std::abs(clip.speed), state->settings.shutterAngle)
+                                              : 1;
+                if (shutterFrames > 1) {
+                    const double step = 1e6 / MediaInfo::knownFps(clip.path) * (clip.reverse ? -1 : 1);
+                    for (int k = 1; k < shutterFrames; ++k) {
+                        const qint64 at = std::llround(shownUs + k * step);
+                        if (at < 0)
+                            break;
+                        const VideoFramePtr picture = shownDecoder->frame(at);
+                        if (!picture)
+                            break;
+                        Layer sample = layer;
+                        sample.frame = picture;
+                        sample.opacity = layer.opacity / (k + 1);
+                        out->layers.append(sample);
+                    }
+                } else if (clip.interpolation >= 1 && clip.holdAt < 0 && flowFactor <= 0 && clip.kind == "media" && layer.kind == Layer::Frame
                     && layer.frame && std::abs(clip.speed - 1) > 1e-6) {
                     const double whole = std::floor(time), fraction = time - whole;
                     if (fraction > 0.02 && fraction < 0.98) {
@@ -3851,4 +3884,14 @@ QImage Compositor::flatten(const FrameLayers &frame, QSize size)
 void gradeColor(float &r, float &g, float &b, const ColorParams &c)
 {
     gradePixel(r, g, b, c);
+}
+
+int shutterSamples(double sourceFps, double sequenceFps, double speed, double angle)
+{
+    if (sourceFps <= 0 || sequenceFps <= 0 || speed <= 0)
+        return 1;
+    const double perFrame = sourceFps * speed / sequenceFps;
+    if (perFrame < 1.5)
+        return 1;
+    return std::clamp(int(std::floor(perFrame * std::clamp(angle, 0.0, 360.0) / 360.0 + 0.5)), 1, 16);
 }

@@ -2202,7 +2202,7 @@ bool TimelineState::setClipValue(int id, const QString &key, const QVariant &val
         clip->channels = value.toInt() >= Clip::PairChannel ? std::min(value.toInt(), Clip::PairChannel + 15)
                        : value.toInt() >= Clip::PickChannel ? std::min(value.toInt(), Clip::PickChannel + 31) : std::clamp(value.toInt(), 0, 5);
     else if (key == "interpolation")
-        clip->interpolation = std::clamp(value.toInt(), 0, 2);
+        clip->interpolation = std::clamp(value.toInt(), 0, 3);
     else if (key == "fieldMode")
         clip->fieldMode = clip->video ? std::clamp(value.toInt(), 0, 2) : 0;
     else if (key == "reverseFields")
@@ -2657,7 +2657,7 @@ TimelineState TimelineState::fromJson(const QJsonObject &json, QString *error)
                       : object.value("channels").toInt() >= Clip::PickChannel ? std::min(object.value("channels").toInt(), Clip::PickChannel + 31)
                                                                                 : std::clamp(object.value("channels").toInt(), 0, 5);
         clip.sourceChannels = std::clamp(object.value("sourceChannels").toInt(), 0, 32);
-        clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 2);
+        clip.interpolation = std::clamp(object.value("interpolation").toInt(), 0, 3);
         clip.fieldMode = std::clamp(object.value("fieldMode").toInt(), 0, 2);
         clip.reverseFields = object.value("reverseFields").toBool();
         clip.angle = std::max(-64, object.value("angle").toInt()); // below 0: Multi-Camera off, -(angle + 1)

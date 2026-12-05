@@ -19099,6 +19099,91 @@ private slots:
         QVERIFY(std::abs(fx.param("maskX", 2) - 35) < 1e-6);
     }
 
+    // Shutter Emulation: 120 fps in a 24 fps sequence averages the frames a
+    // 180 degree shutter would have seen, so motion smears as a camera's.
+    void shutterEmulation()
+    {
+        QCOMPARE(shutterSamples(120, 24, 1, 180), 3); // 2.5 frames
+        QCOMPARE(shutterSamples(120, 24, 1, 360), 5);
+        QCOMPARE(shutterSamples(60, 24, 1, 180), 1);  // 1.25: rounds to one
+        QCOMPARE(shutterSamples(30, 24, 1, 180), 1);  // under 1.5 a frame
+        QCOMPARE(shutterSamples(30, 30, 4, 180), 2);  // a 4x speed-up
+        QCOMPARE(shutterSamples(960, 24, 1, 360), 16); // capped
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // A white bar 8 px wide moving 8 px a source frame over black.
+        const QString path = m_media.filePath("shutter120.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "color=c=black:s=320x64:r=120:d=1[bg];color=c=white:s=8x64:r=120:d=1[bar];"
+                        "[bg][bar]overlay=x='mod(n*8,320)':y=0:shortest=1",
+                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", path}));
+        TimelineState state = TimelineState::makeDefault();
+        state.setFormat(320, 64, 24, 1);
+        const int id = state.place(MediaInfo::probe(path), -1, -1, 0, 0, -1, false, true, false).first();
+        QCOMPARE(MediaInfo::knownFps(path), 120.0);
+        const auto row = [&](int interpolation, double angle, qint64 frame) {
+            TimelineState s = state;
+            s.find(id)->interpolation = interpolation;
+            s.settings.shutterAngle = angle;
+            Compositor compositor(RenderOptions{false});
+            const QImage image = Compositor::flatten(compositor.layers(s, frame, 1.0), QSize(320, 64)).convertToFormat(QImage::Format_RGB32);
+            QVector<int> grey;
+            for (int x = 0; x < 320; x += 8)
+                grey.append(qGray(image.pixel(x + 4, 32)));
+            return grey;
+        };
+        // Sequence frame 2 is about source frame 10: the bar in one cell.
+        const QVector<int> sampled = row(0, 180, 2);
+        const int b = int(std::max_element(sampled.begin(), sampled.end()) - sampled.begin());
+        QVERIFY2(b >= 9 && b <= 11 && sampled[b] > 240 && sampled[b + 1] < 15 && sampled[b - 1] < 15, qPrintable(QString::number(b)));
+        // 180 degrees: that source frame and the next two at a third each.
+        QElapsedTimer timer;
+        timer.start();
+        const QVector<int> shutter = row(3, 180, 2);
+        const qint64 ms = timer.elapsed();
+        for (int cell : {b, b + 1, b + 2})
+            QVERIFY2(std::abs(shutter[cell] - 85) < 14, qPrintable(QString("cell %1: %2").arg(cell).arg(shutter[cell])));
+        QVERIFY(shutter[b + 3] < 15 && shutter[b - 1] < 15);
+        // 360 degrees: five frames at a fifth.
+        const QVector<int> open = row(3, 360, 2);
+        for (int cell = b; cell <= b + 4; ++cell)
+            QVERIFY2(std::abs(open[cell] - 51) < 14, qPrintable(QString("cell %1: %2").arg(cell).arg(open[cell])));
+        // Played back as 24 fps (Interpret Footage): slow motion, nothing to average.
+        MediaInfo::setInterpretedRate(path, 24, 1);
+        TimelineState slow = TimelineState::makeDefault();
+        slow.setFormat(320, 64, 24, 1);
+        const int slowId = slow.place(MediaInfo::probe(path), -1, -1, 0, 0, -1, false, true, false).first();
+        slow.find(slowId)->interpolation = 3;
+        Compositor compositor(RenderOptions{false});
+        const QImage still = Compositor::flatten(compositor.layers(slow, 2, 1.0), QSize(320, 64)).convertToFormat(QImage::Format_RGB32);
+        int lit = 0;
+        for (int x = 0; x < 320; x += 8)
+            lit += qGray(still.pixel(x + 4, 32)) > 30;
+        QCOMPARE(lit, 1);
+        MediaInfo::setInterpretedRate(path, 0, 1);
+        qInfo("shutter emulation: 3-frame average composited in %lld ms (CPU, 320x64, cold decoder)", ms);
+
+        // 1080p120 H.264 into 24: what a played frame costs to decode and
+        // lay out, sampled against averaged (the long GOP decodes every
+        // source frame either way).
+        if (qEnvironmentVariableIsSet("A1EDIT_BENCH")) {
+            const QString hd = m_media.filePath("shutter1080p120.mp4");
+            QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=120:d=3", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", hd}));
+            TimelineState big = TimelineState::makeDefault();
+            big.setFormat(1920, 1080, 24, 1);
+            const int clipId = big.place(MediaInfo::probe(hd), -1, -1, 0, 0, -1, false, true, false).first();
+            for (int mode : {0, 3}) {
+                big.find(clipId)->interpolation = mode;
+                Compositor c(RenderOptions{false});
+                c.layers(big, 0, 0.5);
+                QElapsedTimer t;
+                t.start();
+                for (qint64 f = 1; f <= 48; ++f)
+                    c.layers(big, f, 0.5);
+                qInfo("shutter bench: 1080p120 in 24, interpolation %d: %.2f ms a frame", mode, t.nsecsElapsed() / 1e6 / 48);
+            }
+        }
+    }
+
     void pointTrackerFollowsFootage()
     {
         if (m_colors.isEmpty())

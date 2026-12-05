@@ -192,6 +192,14 @@ struct RenderOptions {
 
 struct MediaJob;
 
+// Shutter Emulation (Time Interpolation): how many source frames a frame of
+// the sequence averages. A source at `sourceFps` played at `speed` in a
+// sequence at `sequenceFps` brings that many frames per sequence frame; the
+// shutter, open `angle` degrees of the frame, catches that fraction of them
+// (120 fps in 24 at 180 degrees: 2.5, so 3). 1 when there are under 1.5 a
+// frame (then nothing to average); at most 16.
+int shutterSamples(double sourceFps, double sequenceFps, double speed, double angle);
+
 // Turns sequences into layer lists and mixed sound. Holds decoders keyed by
 // clip, so each clip reads its media sequentially. Not thread safe: every
 // thread that renders owns its own Compositor.

@@ -82,7 +82,7 @@ Keeps calling the `whisper-cli` binary the Transcriber already supports; nothing
 - [x] 50. **Sequence motion blur settings**: shutter angle, shutter phase, samples, like an After Effects comp.
 - [x] 51. **Adaptive sampling**: more samples on fast moves, none on still frames.
 - [ ] 52. **Pixel motion blur** for footage from optical flow, to make 60 fps game or screen captures feel cinematic.
-- [ ] 53. **Shutter emulation** when conforming high frame rates to 24: blend frames to a chosen shutter angle.
+- [x] 53. **Shutter emulation** when conforming high frame rates to 24: blend frames to a chosen shutter angle. Clip > Video Options > Time Interpolation > Shutter Emulation averages the source frames the sequence's Shutter Angle (Sequence Settings, 180 degrees by default) would have caught: 120 fps in 24 averages 3 at 180 degrees, 5 at 360; a speed-up counts too; Interpret Footage slow motion is left alone.
 - [~] 54. **Blur on zooms, text animators and transitions** from the same engine. *Left: zooms, text animators and transitions don't use it yet; the Transform effect's shutter angle does.*
 - [x] 55. **Draft samples while scrubbing**, full quality on playback render and export.
 

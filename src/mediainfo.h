@@ -45,6 +45,9 @@ struct MediaInfo {
     static void setIndeterminateRate(int num, int den);
     // Assumed rate over the file's own: below 1 plays slower.
     static double interpretation(const QString &path);
+    // The file's own frame rate as probed (before Interpret Footage), 0 if
+    // it hasn't been probed or has no moving picture.
+    static double knownFps(const QString &path);
     int nativeFpsNum = 0;
     int nativeFpsDen = 1;
 

@@ -2037,7 +2037,7 @@ Item {
             title: qsTr("Time Interpolation")
             enabled: tl.menuVideo
             Repeater {
-                model: [qsTr("Frame Sampling"), qsTr("Frame Blending"), qsTr("Optical Flow")]
+                model: [qsTr("Frame Sampling"), qsTr("Frame Blending"), qsTr("Optical Flow"), qsTr("Shutter Emulation")]
                 PMenuItem {
                     required property string modelData
                     required property int index

@@ -220,7 +220,10 @@ struct Clip {
             return 1;
         return sourceChannels > 0 ? sourceChannels : 2;
     }
-    int interpolation = 0;      // Time Interpolation for speed changes: 0 frame sampling, 1 frame blending, 2 optical flow
+    // Time Interpolation: 0 frame sampling, 1 frame blending, 2 optical flow
+    // (for speed changes), 3 shutter emulation (high frame rates averaged
+    // to the sequence's shutter angle; frame blending otherwise).
+    int interpolation = 0;
     // Field Options: 0 none, 1 always deinterlace, 2 flicker removal; with
     // reverseFields the other field leads.
     int fieldMode = 0;

@@ -19,6 +19,7 @@
 static QMutex sizesMutex;
 static QHash<QString, QSize> sizes;
 static QHash<QString, QString> knownFields; // path -> field order as probed (after Interpret Footage)
+static QHash<QString, double> knownRates;   // path -> the file's own frame rate
 
 QSize MediaInfo::knownDisplaySize(const QString &path)
 {
@@ -55,6 +56,12 @@ void MediaInfo::setInterpretedRate(const QString &path, int num, int den)
     } else {
         interpreted.insert(path, {num, den});
     }
+}
+
+double MediaInfo::knownFps(const QString &path)
+{
+    QMutexLocker lock(&sizesMutex);
+    return knownRates.value(path, 0.0);
 }
 
 double MediaInfo::interpretation(const QString &path)
@@ -128,6 +135,8 @@ static MediaInfo finishProbe(MediaInfo info)
     if (info.hasVideo)
         sizes.insert(path, QSize(info.width, info.height));
     knownFields.insert(path, info.fieldOrder);
+    if (info.hasVideo && !info.isStill && info.fpsDen > 0)
+        knownRates.insert(path, double(info.fpsNum) / info.fpsDen);
     if (const auto rate = interpreted.value(path, {0, 1}); rate.first > 0 && info.hasVideo && !info.isStill) {
         const double ratio = (double(rate.first) / rate.second) / (double(info.fpsNum) / std::max(1, info.fpsDen));
         ratios.insert(path, ratio);
