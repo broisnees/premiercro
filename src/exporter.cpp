@@ -559,10 +559,19 @@ QStringList videoArguments(const Exporter::Preset &preset, const Exporter::Setti
     } else if (id == "av1") {
         const int crf[] = {42, 36, 30, 24};
         a += QStringList{"-c:v", "libsvtav1", "-preset", q == 3 ? "5" : q == 0 ? "10" : "7"};
-        if (mode == "quality")
+        if (mode == "quality") {
             a += QStringList{"-crf", QString::number(crf[q])};
-        else
+        } else {
             a += QStringList{"-b:v", kbps};
+            // CBR is SVT-AV1's own rate control 2 (it lands within a percent);
+            // without it the bitrate is VBR. VBR's one pass settles over
+            // keyframe intervals: a 2 s one (rather than 161 frames) keeps it
+            // nearer the target on short exports.
+            if (mode == "cbr")
+                svt << "rc=2";
+            else if (s.keyframeDistance <= 0)
+                svt << "keyint=2s";
+        }
         if (s.hdr10 && hdrSpace(s)) {
             const QString display = s.masteringDisplay == "rec2020"
                 ? "G(0.170,0.797)B(0.131,0.046)R(0.708,0.292)WP(0.3127,0.3290)"

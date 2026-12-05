@@ -10980,6 +10980,112 @@ private slots:
         QVERIFY(!exporter.exportFrame(3, m_media.filePath("x.mp4"), "h264"));
     }
 
+    // HEVC, AV1 and GIF at full size: decoded back, the frames, size, rate,
+    // tags and picture are what the sequence holds.
+    void exportModernCodecs()
+    {
+        if (m_colors.isEmpty() || QStandardPaths::findExecutable("ffprobe").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        const QString source = m_media.filePath("modern-src.mp4");
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=2", "-f", "lavfi", "-i", "sine=f=440:d=2",
+                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", source}));
+        TimelineState state = TimelineState::makeDefault();
+        state.place(MediaInfo::probe(source), -1, -1, 0, 0, -1, false);
+        const auto probe = [](const QString &file, const QString &stream, const QString &entries) {
+            QProcess p;
+            p.start("ffprobe", {"-v", "error", "-count_frames", "-select_streams", stream, "-show_entries", "stream=" + entries,
+                                "-of", "default=nw=1", file});
+            p.waitForFinished(60'000);
+            QVariantMap out;
+            for (const QString &line : QString::fromUtf8(p.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts))
+                out.insert(line.section('=', 0, 0), line.section('=', 1));
+            return out;
+        };
+        // PSNR of the export against the source over the frames both have.
+        const auto psnr = [&](const QString &file) {
+            QProcess p;
+            p.start("ffmpeg", {"-hide_banner", "-i", file, "-i", source, "-lavfi",
+                               "[0:v]scale=1920:1080:flags=bicubic,format=yuv420p[a];[1:v]format=yuv420p[b];[a][b]psnr", "-f", "null", "-"});
+            p.waitForFinished(120'000);
+            const QString log = QString::fromUtf8(p.readAllStandardError());
+            const QRegularExpressionMatch m = QRegularExpression("average:([0-9.]+|inf)").match(log);
+            return m.hasMatch() ? (m.captured(1) == "inf" ? 99.0 : m.captured(1).toDouble()) : 0.0;
+        };
+        struct Case {
+            QString preset, file;
+            QVariantMap settings;
+            QString codec, pixFmt, tag;
+            double minPsnr;
+        };
+        const QList<Case> cases{
+            {"hevc", "modern-hevc.mp4", {}, "hevc", "yuv420p", "hvc1", 32},
+            {"hevc", "modern-hevc10.mp4", {{"profile", "main10"}, {"maxDepth", true}}, "hevc", "yuv420p10le", "hvc1", 32},
+            {"av1", "modern-av1.mp4", {}, "av1", "yuv420p", "av01", 32},
+            {"gif", "modern.gif", {{"width", 480}, {"height", 270}}, "gif", "bgr8", "", 18},
+        };
+        QStringList timings;
+        for (const Case &c : cases) {
+            if (!Exporter::presetById(c.preset).id.isEmpty() && Exporter::availablePresets().end()
+                == std::find_if(Exporter::availablePresets().begin(), Exporter::availablePresets().end(),
+                                [&](const Exporter::Preset &p) { return p.id == c.preset; }))
+                QSKIP(qPrintable(c.preset + " isn't in this ffmpeg"));
+            const QString out = m_media.filePath(c.file);
+            QString error;
+            QElapsedTimer timer;
+            timer.start();
+            QVERIFY2(Exporter::run(single(state), 0, 60, out, c.preset, [](double) { return true; }, &error, false, {}, nullptr,
+                                   Exporter::Settings::fromMap(c.settings)),
+                     qPrintable(c.file + ": " + error));
+            timings << QString("%1 %2 ms").arg(c.file).arg(timer.elapsed());
+            const QVariantMap v = probe(out, "v:0", "codec_name,codec_tag_string,width,height,pix_fmt,r_frame_rate,nb_read_frames");
+            QCOMPARE(v.value("codec_name").toString(), c.codec);
+            // FFmpeg 7 decodes GIF as bgra, older versions as bgr8.
+            QVERIFY2(v.value("pix_fmt").toString() == c.pixFmt || (c.codec == "gif" && v.value("pix_fmt").toString() == "bgra"),
+                     qPrintable(c.file + " " + v.value("pix_fmt").toString()));
+            if (!c.tag.isEmpty())
+                QCOMPARE(v.value("codec_tag_string").toString(), c.tag);
+            const int w = c.settings.value("width", 1920).toInt(), h = c.settings.value("height", 1080).toInt();
+            QCOMPARE(v.value("width").toInt(), w);
+            QCOMPARE(v.value("height").toInt(), h);
+            QVERIFY2(v.value("nb_read_frames").toInt() == 60, qPrintable(c.file + " frames " + v.value("nb_read_frames").toString()));
+            if (c.preset == "gif") {
+                // GIF counts time in hundredths: 30 fps comes out as 100/3.
+                const QStringList rate = v.value("r_frame_rate").toString().split('/');
+                const double fps = rate.value(0).toDouble() / std::max(1.0, rate.value(1).toDouble());
+                QVERIFY2(fps > 29 && fps < 34, qPrintable(v.value("r_frame_rate").toString()));
+                // Loops forever: the NETSCAPE2.0 block with a count of 0.
+                QFile gif(out);
+                QVERIFY(gif.open(QIODevice::ReadOnly));
+                const QByteArray bytes = gif.readAll();
+                const qsizetype netscape = bytes.indexOf("NETSCAPE2.0");
+                QVERIFY(netscape > 0 && bytes.at(netscape + 13) == 0 && bytes.at(netscape + 14) == 0);
+            } else {
+                QCOMPARE(v.value("r_frame_rate").toString(), QString("30/1"));
+                const QVariantMap a = probe(out, "a:0", "codec_name,sample_rate");
+                QCOMPARE(a.value("codec_name").toString(), QString("aac"));
+            }
+            const double quality = psnr(out);
+            QVERIFY2(quality >= c.minPsnr, qPrintable(c.file + QString(" PSNR %1 dB").arg(quality)));
+            timings.last() += QString(", %1 dB").arg(quality, 0, 'f', 1);
+        }
+        // A target bitrate is kept: CBR within 10 %; VBR within its rate
+        // control's slack. SVT-AV1's one-pass VBR runs over on a clip this
+        // short (it settles over longer ones), so it is only held to 2x.
+        const QList<std::tuple<QString, QString, double, double>> rates{
+            {"hevc", "vbr1", 2600, 5400}, {"hevc", "cbr", 3600, 4400}, {"av1", "cbr", 3600, 4400}, {"av1", "vbr1", 2600, 8000}};
+        for (const auto &[preset, mode, low, high] : rates) {
+            const QString out = m_media.filePath("modern-" + mode + "-" + preset + ".mp4");
+            QString error;
+            QVERIFY2(Exporter::run(single(state), 0, 60, out, preset, [](double) { return true; }, &error, false, {}, nullptr,
+                                   Exporter::Settings::fromMap({{"bitrateMode", mode}, {"videoKbps", 4000}, {"maxKbps", 6000}})),
+                     qPrintable(preset + ": " + error));
+            const double kbps = probe(out, "v:0", "bit_rate").value("bit_rate").toDouble() / 1000;
+            QVERIFY2(kbps > low && kbps < high, qPrintable(preset + " " + mode + QString(" %1 kbps").arg(kbps)));
+            timings << QString("%1 %2 4000k: %3 kbps").arg(preset, mode).arg(qRound(kbps));
+        }
+        qInfo("modern codecs, 2 s 1080p30: %s", qPrintable(timings.join("; ")));
+    }
+
     void exportP2Card()
     {
         if (m_colors.isEmpty() || QStandardPaths::findExecutable("ffprobe").isEmpty())
