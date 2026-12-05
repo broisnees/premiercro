@@ -7570,7 +7570,11 @@ private slots:
             QSKIP("needs a C++ compiler and ffmpeg");
         QTemporaryDir dir;
         const QString root = QFileInfo(QStringLiteral(__FILE__)).absolutePath() + "/..";
+#if defined(Q_PROCESSOR_ARM_64)
+        const QString binary = dir.filePath("Tests.ofx.bundle/Contents/Linux-aarch64/Tests.ofx");
+#else
         const QString binary = dir.filePath("Tests.ofx.bundle/Contents/Linux-x86-64/Tests.ofx");
+#endif
         QDir().mkpath(QFileInfo(binary).absolutePath());
         QProcess build;
         build.start(compiler, {"-shared", "-fPIC", "-O1", "-std=c++17", "-I" + root + "/src/ofx", root + "/tests/ofx/testplugins.cpp", "-o", binary});
