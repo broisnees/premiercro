@@ -483,6 +483,12 @@ ApplicationWindow {
             Ui.selectedCaption = 0
             return
         }
+        // A picked mask goes first, from Effect Controls or the Program
+        // Monitor, as Premiere's Delete does.
+        if ((Ui.activePanel === "effectControls" || Ui.activePanel === "program") && Ui.selectedKeys.length === 0 && Ui.maskClip > 0
+                && timeline.masksOf(Ui.maskClip, Ui.maskEffect).indexOf(Ui.maskSlot) >= 0
+                && effectControlsPanel.deleteMask(Ui.maskClip, Ui.maskEffect, Ui.maskSlot))
+            return
         if (Ui.activePanel === "effectControls" && Ui.selectedKeys.length === 0 && effectControlsPanel.removeSelectedEffect())
             return
         if (Ui.activePanel === "effects" && effectsPanel.deletePicked())
@@ -3239,6 +3245,7 @@ ApplicationWindow {
     Connections { target: Ui; function onTrackFxRequested(track, slot) { trackFxEditor.show(track, slot) } }
     Connections { target: Ui; function onClipFxRequested(clipId, index) { trackFxEditor.showClip(clipId, index) } }
     Connections { target: Ui; function onMarkerEditRequested(frame) { markerDialog.openFor(frame) } }
+    Connections { target: Ui; function onClipMarkerEditRequested(clipId, frame) { markerDialog.openForClip(clipId, frame) } }
     ConfirmDialog { id: confirm }
     // Agents driving this window (a1edit mcp --attach): confirm prompts and toasts.
     AgentControl {}

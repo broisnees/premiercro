@@ -2337,6 +2337,32 @@ static QVector<EffectDef> builtinCatalog()
                 {"maskInvert", tr("Inverted"), 0, 0, 1, 1, 0, "", {}, false}};
             def.strings.append({"maskPoints", tr("Mask Points"), "", "hidden"});
         }
+        // Masks (2) to (4): the same rows under their numbered keys, and a
+        // name for each (Rename on the mask's heading).
+        for (EffectDef &def : d) {
+            if (def.type == "colorMask")
+                continue;
+            static const QStringList keys{"maskShape", "maskX", "maskY", "maskWidth", "maskHeight", "maskRotation",
+                                          "maskFeather", "maskOpacity", "maskExpansion", "maskInvert"};
+            QVector<ParamDef> more;
+            for (const ParamDef &p : def.params)
+                if (keys.contains(p.key))
+                    more.append(p);
+            if (std::none_of(more.begin(), more.end(), [](const ParamDef &p) { return p.key == QLatin1String("maskShape"); }))
+                continue;
+            if (more.isEmpty())
+                continue;
+            for (int slot = 2; slot <= kMaxMasks; ++slot)
+                for (ParamDef p : more) {
+                    p.key = maskKey(slot, QLatin1StringView(p.key.toLatin1().mid(4)));
+                    def.params.append(p);
+                }
+            def.strings.append({"maskName", tr("Mask Name"), "", "hidden"});
+            for (int slot = 2; slot <= kMaxMasks; ++slot) {
+                def.strings.append({maskKey(slot, QLatin1String("Points")), tr("Mask Points"), "", "hidden"});
+                def.strings.append({maskKey(slot, QLatin1String("Name")), tr("Mask Name"), "", "hidden"});
+            }
+        }
         for (EffectDef &def : d)
             addAudioRouting(def);
         return d;
@@ -2409,6 +2435,23 @@ bool isLayer(const QString &type)
 {
     const EffectDef *def = find(type);
     return def && def->layer;
+}
+
+QString maskKey(int slot, QLatin1StringView suffix)
+{
+    return slot <= 1 ? QLatin1String("mask") + suffix : QLatin1String("mask") + QString::number(slot) + suffix;
+}
+
+bool hasMask(const Effect &effect, double time)
+{
+    if (effect.param(QStringLiteral("maskShape"), time) >= 1)
+        return true;
+    // The other masks are stored only once made, so most effects skip the
+    // definition's defaults here.
+    for (int slot = 2; slot <= kMaxMasks; ++slot)
+        if (const QString key = maskKey(slot, QLatin1String("Shape")); effect.params.contains(key) && effect.param(key, time) >= 1)
+            return true;
+    return false;
 }
 
 bool masksAsStyle(const QString &type)

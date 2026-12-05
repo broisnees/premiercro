@@ -7,9 +7,13 @@ import QtQuick.Layouts
 // closing, saving the one being left.
 PDialog {
     id: dialog
-    title: qsTr("Marker @ %1").arg(timeline.timecode(frame))
+    title: clipId > 0 ? qsTr("Clip Marker @ %1").arg(timeline.timecode(clipAt)) : qsTr("Marker @ %1").arg(timeline.timecode(frame))
     width: 500
     property real frame: -1
+    // A clip marker: its clip (0 for a sequence marker), where it sits in
+    // the sequence, and `frame` is its source frame.
+    property int clipId: 0
+    property real clipAt: 0
     property int color: 0
     readonly property var types: ["Comment", "Chapter", "Segmentation", "Web Link", "Flash Cue"]
     function typeName(type) {
@@ -21,6 +25,7 @@ PDialog {
         const marker = timeline.markers.find(m => m.frame === at)
         if (!marker)
             return
+        clipId = 0
         load(marker)
         open()
         nameField.forceActiveFocus()
@@ -37,8 +42,26 @@ PDialog {
         urlField.text = marker.url || ""
         targetField.text = marker.target || ""
     }
+    function openForClip(id, sourceFrame) {
+        const marker = timeline.clipMarkerList(id).find(m => m.frame === sourceFrame)
+        if (!marker)
+            return
+        clipId = id
+        clipAt = marker.at
+        frame = marker.frame
+        color = marker.color
+        nameField.text = marker.name
+        commentField.text = marker.comment
+        open()
+        nameField.forceActiveFocus()
+        nameField.selectAll()
+    }
     // Writes the fields back; returns the frame the marker now sits on.
     function save() {
+        if (clipId > 0) {
+            timeline.editClipMarker(clipId, frame, nameField.text, commentField.text, color)
+            return frame
+        }
         const at = Math.max(0, timeline.parseTimecode(inField.text, frame))
         const duration = Math.max(0, timeline.parseTimecode(durationField.text, 0))
         timeline.editMarker(frame, at, duration, nameField.text, commentField.text, color)
@@ -62,8 +85,9 @@ PDialog {
         columnSpacing: 12
         Label { text: qsTr("Name") }
         PTextField { id: nameField; Layout.fillWidth: true; implicitHeight: 26; placeholderText: qsTr("Marker name") }
-        Label { text: qsTr("In") }
+        Label { text: qsTr("In"); visible: dialog.clipId === 0 }
         RowLayout {
+            visible: dialog.clipId === 0
             spacing: 18
             PTextField { id: inField; Layout.preferredWidth: 104; implicitHeight: 26; font.features: { "tnum": 1 } }
             Label { text: qsTr("Duration"); Layout.preferredWidth: -1 }
@@ -98,17 +122,18 @@ PDialog {
                 }
             }
         }
-        Label { text: qsTr("Marker Type") }
+        Label { text: qsTr("Marker Type"); visible: dialog.clipId === 0 }
         PComboBox {
             id: typeBox
+            visible: dialog.clipId === 0
             objectName: "markerType"
             Layout.preferredWidth: 200
             model: dialog.types.map(t => dialog.typeName(t))
         }
-        Label { text: qsTr("URL"); visible: typeBox.currentIndex === 3 }
-        PTextField { id: urlField; visible: typeBox.currentIndex === 3; Layout.fillWidth: true; implicitHeight: 26; placeholderText: "https://" }
-        Label { text: qsTr("Frame Target"); visible: typeBox.currentIndex === 3 }
-        PTextField { id: targetField; visible: typeBox.currentIndex === 3; Layout.fillWidth: true; implicitHeight: 26 }
+        Label { text: qsTr("URL"); visible: typeBox.currentIndex === 3 && dialog.clipId === 0 }
+        PTextField { id: urlField; visible: typeBox.currentIndex === 3 && dialog.clipId === 0; Layout.fillWidth: true; implicitHeight: 26; placeholderText: "https://" }
+        Label { text: qsTr("Frame Target"); visible: typeBox.currentIndex === 3 && dialog.clipId === 0 }
+        PTextField { id: targetField; visible: typeBox.currentIndex === 3 && dialog.clipId === 0; Layout.fillWidth: true; implicitHeight: 26 }
         Label { text: qsTr("Color") }
         Row {
             spacing: 4
@@ -143,9 +168,18 @@ PDialog {
     }
 
     footerLeft: [
-        PButton { text: qsTr("Delete"); onClicked: { timeline.removeMarker(dialog.frame); dialog.close() } },
-        PButton { text: qsTr("Previous"); onClicked: dialog.step(false) },
-        PButton { text: qsTr("Next"); onClicked: dialog.step(true) }
+        PButton {
+            text: qsTr("Delete")
+            onClicked: {
+                if (dialog.clipId > 0)
+                    timeline.removeClipMarker(dialog.clipId, dialog.frame)
+                else
+                    timeline.removeMarker(dialog.frame)
+                dialog.close()
+            }
+        },
+        PButton { text: qsTr("Previous"); visible: dialog.clipId === 0; onClicked: dialog.step(false) },
+        PButton { text: qsTr("Next"); visible: dialog.clipId === 0; onClicked: dialog.step(true) }
     ]
     buttons: [
         PButton { text: qsTr("Cancel"); onClicked: dialog.close() },

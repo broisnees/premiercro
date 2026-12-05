@@ -11726,6 +11726,53 @@ private slots:
                             [](const ParamDef &p) { return p.key == "maskOnly"; }));
     }
 
+    void severalMasksRender()
+    {
+        if (m_colors.isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Mask (1) over the left quarter, Mask (2) over the right: the ramp
+        // shows in both, the plain card between them.
+        const QImage plain = layerFxCpu("vrSharpen", {{"amount", 0}});
+        const QImage whole = layerFxCpu("ramp", {{"shape", 0}});
+        const QVariantMap two{{"shape", 0}, {"maskShape", 2}, {"maskX", 12.5}, {"maskY", 50}, {"maskWidth", 25}, {"maskHeight", 100}, {"maskFeather", 0},
+                              {"mask2Shape", 2}, {"mask2X", 87.5}, {"mask2Y", 50}, {"mask2Width", 25}, {"mask2Height", 100}, {"mask2Feather", 0}};
+        const QImage masked = layerFxCpu("ramp", two);
+        const auto same = [](const QImage &a, const QImage &b, int x, int y) {
+            const QColor p(a.pixel(x, y)), q(b.pixel(x, y));
+            return std::abs(p.red() - q.red()) + std::abs(p.green() - q.green()) + std::abs(p.blue() - q.blue()) < 12;
+        };
+        QVERIFY(same(masked, whole, 10, 27));
+        QVERIFY(same(masked, whole, 86, 27));
+        QVERIFY(same(masked, plain, 48, 27));
+        // A Lumetri-style grade with two masks: tint only inside them.
+        const QImage tinted = layerFxCpu("tint", {{"amount", 100}, {"maskShape", 2}, {"maskX", 12.5}, {"maskY", 50}, {"maskWidth", 25},
+                                                  {"maskHeight", 100}, {"maskFeather", 0}, {"mask2Shape", 2}, {"mask2X", 87.5}, {"mask2Y", 50},
+                                                  {"mask2Width", 25}, {"mask2Height", 100}, {"mask2Feather", 0}});
+        const QImage grayAll = layerFxCpu("tint", {{"amount", 100}});
+        QVERIFY(same(tinted, grayAll, 10, 40));
+        QVERIFY(same(tinted, grayAll, 86, 40));
+        QVERIFY(same(tinted, plain, 48, 40));
+        // Opacity's masks: the picture shows inside either, black between.
+        TimelineState state = TimelineState::makeDefault();
+        const int id = state.place(MediaInfo::probe(layerFxCard()), -1, -1, 0, 0, 3, false, true, false).first();
+        Effect *op = state.find(id)->effect("opacity");
+        QVERIFY(op);
+        for (auto it = two.begin(); it != two.end(); ++it)
+            if (it.key() != "shape")
+                op->params[it.key()] = Param{it.value().toDouble(), {}};
+        Compositor compositor(RenderOptions{false});
+        const QImage cut = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(96, 54));
+        QVERIFY(same(cut, plain, 10, 27));
+        QVERIFY(same(cut, plain, 86, 27));
+        QVERIFY(qGray(cut.pixel(48, 27)) < 8);
+        // Mask (2) inverted adds everything outside it: all but the right quarter.
+        op->params["mask2Invert"] = Param{1, {}};
+        const QImage inverted = Compositor::flatten(compositor.layers(state, 5, 1.0), QSize(96, 54));
+        QVERIFY(same(inverted, plain, 48, 27));
+        QVERIFY(same(inverted, plain, 10, 27));
+        QVERIFY(qGray(inverted.pixel(86, 27)) < 8);
+    }
+
     void layerFxOnBothRenderers()
     {
         if (m_colors.isEmpty())
@@ -12173,6 +12220,60 @@ private slots:
             for (const int x : {110, 160, 197})
                 changed += out.pixel(x, y) != in.pixel(x, y);
         QVERIFY(changed >= 6);
+    }
+
+    void severalMasksAddUp()
+    {
+        // Mask (2) on the same effect: read with the first, and the
+        // coverage is both areas; an inverted one covers what it leaves.
+        Effect fx = effects::make("mosaic");
+        QVERIFY(effects::find("mosaic"));
+        fx.params["maskShape"] = Param{2, {}};
+        fx.params["maskX"] = Param{25, {}};
+        fx.params["maskY"] = Param{50, {}};
+        fx.params["maskWidth"] = Param{20, {}};
+        fx.params["maskHeight"] = Param{20, {}};
+        fx.params["maskFeather"] = Param{0, {}};
+        QVERIFY(!effects::hasMask(Effect{fx.type, true, {}, {}}, 0));
+        layerfx::Pass::Mask one;
+        layerfx::readMask(fx, 0, QSizeF(200, 100), &one);
+        QCOMPARE(int(one.more.size()), 0);
+        fx.params[effects::maskKey(2, QLatin1String("Shape"))] = Param{2, {}};
+        fx.params[effects::maskKey(2, QLatin1String("X"))] = Param{75, {}};
+        fx.params[effects::maskKey(2, QLatin1String("Y"))] = Param{50, {}};
+        fx.params[effects::maskKey(2, QLatin1String("Width"))] = Param{20, {}};
+        fx.params[effects::maskKey(2, QLatin1String("Height"))] = Param{20, {}};
+        fx.params[effects::maskKey(2, QLatin1String("Feather"))] = Param{0, {}};
+        QCOMPARE(effects::maskKey(2, QLatin1String("Shape")), QStringLiteral("mask2Shape"));
+        layerfx::Pass::Mask both;
+        layerfx::readMask(fx, 0, QSizeF(200, 100), &both);
+        QCOMPARE(int(both.more.size()), 1);
+        QImage cover = layerfx::maskCoverage(both, QSize(200, 100));
+        QCOMPARE(qGray(cover.pixel(50, 50)), 255);  // mask 1
+        QCOMPARE(qGray(cover.pixel(150, 50)), 255); // mask 2
+        QCOMPARE(qGray(cover.pixel(100, 50)), 0);   // neither
+        // Mask 1 gone: mask 2 leads alone.
+        fx.params["maskShape"] = Param{0, {}};
+        layerfx::Pass::Mask second;
+        layerfx::readMask(fx, 0, QSizeF(200, 100), &second);
+        QCOMPARE(second.shape, 2);
+        QCOMPARE(int(second.more.size()), 0);
+        QVERIFY(effects::hasMask(fx, 0));
+        // The masked Mosaic changes only inside the two boxes.
+        QImage in(200, 100, QImage::Format_RGBA8888_Premultiplied);
+        for (int y = 0; y < in.height(); ++y)
+            for (int x = 0; x < in.width(); ++x)
+                in.setPixel(x, y, qRgba((x * 7) % 256, (y * 11) % 256, (x * y) % 256, 255));
+        QImage out = in;
+        StyleOp op;
+        op.kind = StyleOp::Mosaic;
+        op.p[0] = 4;
+        op.p[1] = 4;
+        op.mask = both;
+        stylize::apply(out, {op});
+        QCOMPARE(out.pixel(100, 50), in.pixel(100, 50));
+        QVERIFY(out.pixel(43, 47) != in.pixel(43, 47) || out.pixel(46, 53) != in.pixel(46, 53));
+        QVERIFY(out.pixel(143, 47) != in.pixel(143, 47) || out.pixel(146, 53) != in.pixel(146, 53));
     }
 
     void stylizeEffectsLook()
