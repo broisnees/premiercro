@@ -10,7 +10,7 @@ Rectangle {
     id: header
     property var track: ({})
     property int baseHeight: 36
-    property TimelinePanel panel: null
+    property Item panel: null // the TimelinePanel; typed as it, the panel and this file load each other in a cycle
     property int row: -1
     readonly property bool isTarget: track.index === (track.video ? timeline.videoTarget : timeline.audioTarget)
     // The target cell lights only while its kind is targeted (Ctrl+0/9).

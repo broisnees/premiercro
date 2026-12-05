@@ -6,7 +6,7 @@ import QtQuick
 // point in time and level; Alt-click one to delete it.
 Item {
     id: lane
-    property TimelinePanel panel
+    property Item panel // the TimelinePanel; typed as it, the panel and this file load each other in a cycle
     property var track: ({})
     property var keys: []
     // The automated value: "volume" (dB, -60 to +15) or "pan" (Panner

@@ -54,7 +54,7 @@ Item {
     required property string sourceName
     required property int fxState
     // Typed, so its properties (ppf, viewLeft...) are looked up once, not by name on every zoom step.
-    property TimelinePanel panel
+    property Item panel // the TimelinePanel; typed as it, the panel and this file load each other in a cycle
 
     readonly property var trackInfo: panel.tracks[row] || ({})
     readonly property bool inGroup: panel.dragIds.indexOf(clipId) >= 0
